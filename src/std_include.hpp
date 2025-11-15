@@ -1,0 +1,42 @@
+#pragma once
+
+#define WIN32_LEAN_AND_MEAN
+
+#include <cassert>
+#include <windows.h>
+#include <algorithm>
+#include <format>
+#include <iostream>
+#include <string>
+#include <vector>
+#include <thread>
+#include <map>
+#include <sstream>
+#include <cstdio>
+#include <filesystem>
+#include <winternl.h>
+#include <intrin.h>
+#include <cstddef>
+#include <functional>
+#include <chrono>
+#include <mutex>
+#include <fstream>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+#include <random>
+#include <array>
+#include <unordered_set>
+#include <ShlObj.h>
+
+#include <curl/curl.h>
+#include <rapidjson/document.h>
+#include <rapidjson/istreamwrapper.h>
+#include <rapidjson/ostreamwrapper.h>
+#include <rapidjson/writer.h>
+
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "normaliz.lib")
+#pragma comment(lib, "secur32.lib")

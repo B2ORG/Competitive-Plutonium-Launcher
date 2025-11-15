@@ -1,0 +1,61 @@
+#include <std_include.hpp>
+
+#include "bootstrapper.hpp"
+#include "pluto_updater.hpp"
+#include "utils/updater.hpp"
+#include "utils/plutonium.hpp"
+
+namespace components::pluto_updater
+{
+	namespace
+	{
+		cdn_info parse_cdn_info(const std::string& json)
+		{
+			rapidjson::Document doc;
+			doc.Parse(json.c_str());
+
+			cdn_info info;
+			info.product = doc["product"].GetString();
+			info.revision = doc["revision"].GetUint();
+			info.base_url = doc["baseUrl"].GetString();
+
+			for (auto& f : doc["files"].GetArray())
+			{
+				file_info file;
+				file.name = f["name"].GetString();
+				file.hash = f["hash"].GetString();
+				info.files.push_back(std::move(file));
+			}
+
+			return info;
+		}
+	}
+
+	void run()
+	{
+		// rename it back to its original name, the updater will need to know this information
+		bootstrapper::restore_name();
+
+		auto* url = utils::plutonium::UPDATER_URL;
+		auto remote_json = utils::updater::http_get(url);
+		auto remote_info = parse_cdn_info(remote_json);
+		auto has_updated = false;
+
+		for (const auto& file : remote_info.files)
+		{
+			auto base_path = utils::plutonium::get_appdata_path();
+			auto local_path = base_path / file.name;
+			bool outdated = !utils::updater::verify_file(local_path, file.hash);
+
+			// if the file is outdated
+			if (!std::filesystem::exists(local_path) || outdated)
+			{
+				has_updated = true;
+				printf("Updating \"%s\"\n", file.name.c_str());
+				utils::updater::download_file(remote_info.base_url + file.hash, local_path);
+			}
+		}
+
+		printf(has_updated ? "Plutonium update finished...\n" : "No updates found...\n");
+	}
+}
