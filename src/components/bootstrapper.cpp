@@ -73,7 +73,7 @@ namespace components::bootstrapper
 			&si,
 			&pi))
 		{
-			throw std::runtime_error("failed to launch renamed bootstrapper");
+			throw std::runtime_error("Failed to launch renamed bootstrapper");
 		}
 
 		CloseHandle(pi.hProcess);

@@ -5,9 +5,18 @@
 
 int main()
 {
+	// don't error out when the updater fails
 	try
 	{
 		components::pluto_updater::run();
+	}
+	catch (const std::exception& e)
+	{
+		printf("Failed to check for Plutonium updates: %s\n", e.what());
+	}
+
+	try
+	{
 		components::bootstrapper::rename();
 		components::bootstrapper::run();
 	}

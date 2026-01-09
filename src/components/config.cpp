@@ -2,11 +2,36 @@
 
 #include "config.hpp"
 
+#include <utils/plutonium.hpp>
+
 namespace components::config
 {
 	namespace
 	{
-		void ensure_non_empty(const std::string& prompt, std::string& target)
+		std::string get_game_folder()
+		{
+			const auto config_path = utils::plutonium::get_appdata_path() / "config.json";
+
+			if (!std::filesystem::exists(config_path))
+			{
+				throw std::runtime_error("Plutonium config.json not found");
+			}
+
+			std::ifstream in(config_path);
+			std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+
+			rapidjson::Document doc;
+			doc.Parse(json.c_str());
+
+			if (!doc.IsObject() || !doc.HasMember("t5Path"))
+			{
+				throw std::runtime_error("t5Path missing in Plutonium config.json");
+			}
+
+			return doc["t5Path"].GetString();
+		}
+
+		void get_username(const std::string& prompt, std::string& target)
 		{
 			while (target.empty())
 			{
@@ -27,9 +52,8 @@ namespace components::config
 			doc.SetObject();
 			auto& alloc = doc.GetAllocator();
 
-			// parse the name and game folder
+			// the in-game name
 			doc.AddMember("username", rapidjson::Value(info.username.c_str(), alloc), alloc);
-			doc.AddMember("game_folder", rapidjson::Value(info.game_folder.c_str(), alloc), alloc);
 
 			// parse the extra args if any at all
 			rapidjson::Value arr(rapidjson::kArrayType);
@@ -71,11 +95,6 @@ namespace components::config
 				info.username = doc["username"].GetString();
 			}
 
-			if (doc.HasMember("game_folder"))
-			{
-				info.game_folder = doc["game_folder"].GetString();
-			}
-
 			if (doc.HasMember("extra_args") && doc["extra_args"].IsArray())
 			{
 				for (auto& v : doc["extra_args"].GetArray())
@@ -86,13 +105,13 @@ namespace components::config
 		}
 
 		// Only prompt if missing
-		if (info.username.empty() || info.game_folder.empty())
+		if (info.username.empty())
 		{
-			ensure_non_empty("Enter username: ", info.username);
-			ensure_non_empty("Enter game folder path: ", info.game_folder);
+			get_username("Enter the name you want to use in-game: ", info.username);
 			write_config(config_path, info);
 		}
 
+		info.game_folder = get_game_folder();
 		return info;
 	}
 }
