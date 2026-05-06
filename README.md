@@ -6,7 +6,12 @@ A fix for various things with Plutonium T5.
 ## Installing
 1. Make sure you have downloaded Plutonium and ran Black Ops on it at least once.
 2. Download the `pluto-fix.exe` from the `DOWNLOAD` button above.
-3. Use `pluto-fix.exe` to run the game from now on.
+3. Use `pluto-fix.exe` to run the game from now on. You can run it from anywhere.
+
+## Want to change your username?
+1. Navigate to `%LocalAppData%/Plutonium`
+2. Delete the `compatibility-config.json` file
+3. Re-open `pluto-fix.exe`
 
 ## What does this fix?
 - Tools such as the [Box Error Tracker](https://github.com/lveez/BO1-BOX-ERROR-TRACKER) not working.
