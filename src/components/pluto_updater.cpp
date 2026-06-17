@@ -14,6 +14,16 @@ namespace components::pluto_updater
 			rapidjson::Document doc;
 			doc.Parse(json.c_str());
 
+			if (doc.HasParseError())
+			{
+				throw std::runtime_error("Invalid JSON received from updater");
+			}
+
+			if (!doc.IsObject())
+			{
+				throw std::runtime_error("Updater response is not an object");
+			}
+
 			cdn_info info;
 			info.product = doc["product"].GetString();
 			info.revision = doc["revision"].GetUint();
