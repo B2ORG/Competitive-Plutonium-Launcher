@@ -60,6 +60,6 @@ namespace utils::updater
 			return false;
 		}
 
-		return SHA1::from_file(path.string()) == expected_hash;
+		return SHA1::from_file(path) == expected_hash;
 	}
 }

@@ -46,14 +46,16 @@ namespace components::pluto_updater
 		// rename it back to its original name, the updater will need to know this information
 		bootstrapper::restore_name();
 
-		auto* url = utils::plutonium::UPDATER_URL;
-		auto remote_json = utils::updater::http_get(url);
-		auto remote_info = parse_cdn_info(remote_json);
+		const auto base_path = utils::plutonium::get_appdata_path();
+		const auto* url = utils::plutonium::UPDATER_URL;
+		const auto remote_json = utils::updater::http_get(url);
+		const auto remote_info = parse_cdn_info(remote_json);
 		auto has_updated = false;
+
+		printf("Searching \"%ws\" for updates...\n", base_path.c_str());
 
 		for (const auto& file : remote_info.files)
 		{
-			auto base_path = utils::plutonium::get_appdata_path();
 			auto local_path = base_path / file.name;
 			bool outdated = !utils::updater::verify_file(local_path, file.hash);
 

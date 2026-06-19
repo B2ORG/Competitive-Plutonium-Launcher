@@ -39,6 +39,7 @@ public:
     void update(std::istream &is);
     std::string final();
     static std::string from_file(const std::string &filename);
+	static std::string from_file(const std::filesystem::path& filename);
 
 private:
     uint32_t digest[5];
@@ -330,5 +331,12 @@ inline std::string SHA1::from_file(const std::string &filename)
     return checksum.final();
 }
 
+inline std::string SHA1::from_file(const std::filesystem::path& filename)
+{
+	std::ifstream stream(filename, std::ios::binary);
+	SHA1 checksum;
+	checksum.update(stream);
+	return checksum.final();
+}
 
 #endif /* SHA1_HPP */

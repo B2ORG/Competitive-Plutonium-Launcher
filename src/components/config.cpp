@@ -8,7 +8,7 @@ namespace components::config
 {
 	namespace
 	{
-		std::string get_game_folder()
+		std::filesystem::path get_game_folder()
 		{
 			const auto config_path = utils::plutonium::get_appdata_path() / "config.json";
 
@@ -17,11 +17,14 @@ namespace components::config
 				throw std::runtime_error("Plutonium config.json not found");
 			}
 
-			std::ifstream in(config_path);
-			std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-
+			const auto json = utils::io::read_file(config_path);
 			rapidjson::Document doc;
 			doc.Parse(json.c_str());
+
+			if (doc.HasParseError())
+			{
+				throw std::runtime_error("Config parse error (1)");
+			}
 
 			if (!doc.IsObject() || !doc.HasMember("t5Path"))
 			{
@@ -46,7 +49,7 @@ namespace components::config
 			}
 		}
 
-		void write_config(const std::string& path, const runner_info& info)
+		void write_config(const std::filesystem::path& path, const runner_info& info)
 		{
 			rapidjson::Document doc;
 			doc.SetObject();
@@ -68,37 +71,50 @@ namespace components::config
 			rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
 			doc.Accept(writer);
 
-			std::ofstream out(path);
-			out << buffer.GetString();
+			utils::io::write_file(path, buffer.GetString());
 		}
 	}
 
-	runner_info read_config(const std::string& config_path)
+	runner_info read_config(const std::filesystem::path& config_path)
 	{
 		runner_info info{};
 
-		if (std::filesystem::exists(config_path))
+		if (utils::io::file_exists(config_path))
 		{
-			std::ifstream in(config_path);
-			std::string json((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+			const auto json = utils::io::read_file(config_path);
 
 			rapidjson::Document doc;
 			doc.Parse(json.c_str());
+
+			if (doc.HasParseError())
+			{
+				throw std::runtime_error("Config parse error (2)");
+			}
 
 			if (!doc.IsObject())
 			{
 				throw std::runtime_error("Invalid config file");
 			}
 
-			if (doc.HasMember("username"))
+			if (doc.HasMember("username") &&
+				doc["username"].IsString())
 			{
 				info.username = doc["username"].GetString();
+			}
+			else
+			{
+				info.username = "Unknown Soldier"; // default
 			}
 
 			if (doc.HasMember("extra_args") && doc["extra_args"].IsArray())
 			{
 				for (auto& v : doc["extra_args"].GetArray())
 				{
+					if (!v.IsString())
+					{
+						continue;
+					}
+
 					info.extra_args.push_back(v.GetString());
 				}
 			}

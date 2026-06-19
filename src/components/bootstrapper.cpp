@@ -37,20 +37,24 @@ namespace components::bootstrapper
 		const auto bootstrapper_path = working_dir / "bin" / "BlackOps.exe";
 
 		components::config::runner_info info =
-			components::config::read_config(config_path.string());
+			components::config::read_config(config_path);
 
 		// build the command
+		const auto username = std::wstring(info.username.begin(), info.username.end());
 		std::wstring cmd_w =
-			L"\"" + bootstrapper_path.wstring() + L"\" t5sp \"" +
-			std::wstring(info.game_folder.begin(), info.game_folder.end()) +
-			L"\" -lan +name \"" +
-			std::wstring(info.username.begin(), info.username.end()) + L"\"";
+			L"\"" + bootstrapper_path.wstring() +
+			L"\" t5sp \"" + info.game_folder.wstring() + L"\"" +
+			L" -lan +name \"" + username + L"\"";
 
 		// extra args
 		for (const auto& arg : info.extra_args)
 		{
 			cmd_w += L" " + std::wstring(arg.begin(), arg.end());
 		}
+
+		printf("Detected game folder: \"%ws\"\n", info.game_folder.c_str());
+		printf("Detected Plutonium path: \"%ws\"\n", bootstrapper_path.c_str());
+		printf("Launching as \"%ws\"\n", username.data());
 
 		std::vector<wchar_t> cmd_buf(cmd_w.begin(), cmd_w.end());
 		cmd_buf.push_back(L'\0');
@@ -60,7 +64,6 @@ namespace components::bootstrapper
 		PROCESS_INFORMATION pi{};
 		si.cb = sizeof(si);
 
-		std::wstring working_dir_w(working_dir.wstring());
 		if (!CreateProcessW(
 			nullptr,
 			cmd_buf.data(),
@@ -69,7 +72,7 @@ namespace components::bootstrapper
 			FALSE,
 			0,
 			nullptr,
-			working_dir_w.c_str(),
+			working_dir.c_str(),
 			&si,
 			&pi))
 		{
