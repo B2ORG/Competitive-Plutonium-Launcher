@@ -1,3 +1,6 @@
+# Update (9/6/2026)
+Very soon, this tool will be transformed into a simple and easy way to setup Plutonium for competitive games, downloading all of the latest required patches per the rules of each game, etc.
+
 # Pluto-Compatibility-Fix
 A fix for various things with Plutonium T5.
 
