@@ -12,7 +12,7 @@ int main()
 	}
 	catch (const std::exception& e)
 	{
-		printf("Failed to check for Plutonium updates: %s\n", e.what());
+		printf("Failed to check for Competitive Plutonium updates: %s\n", e.what());
 	}
 
 	try

@@ -19,7 +19,7 @@ namespace utils::plutonium
 				CoTaskMemFree(path);
 			});
 
-			static auto appdata = std::filesystem::path(path) / "Plutonium";
+			static auto appdata = std::filesystem::path(path) / "Plutonium-oldstable";
 			return appdata;
 		}();
 

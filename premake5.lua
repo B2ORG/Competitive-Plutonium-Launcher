@@ -31,8 +31,8 @@ end
 
 dependencies.load()
 
-workspace "pluto-compatibility-fix"
-    startproject "pluto-compatibility-fix"
+workspace "competitive-pluto-launcher"
+    startproject "competitive-pluto-launcher"
     location "./build"
     objdir "%{wks.location}/obj"
     targetdir "%{wks.location}/bin/%{cfg.platform}/%{cfg.buildcfg}"
@@ -54,7 +54,7 @@ workspace "pluto-compatibility-fix"
         defines { "NDEBUG" }
     filter {}
 
-project "pluto-compatibility-fix"
+project "competitive-pluto-launcher"
     kind "ConsoleApp"
     language "C++"
 
