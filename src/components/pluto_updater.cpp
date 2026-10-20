@@ -9,6 +9,20 @@ namespace components::pluto_updater
 {
 	namespace
 	{
+		bool should_ignore(const std::string& name)
+		{
+			// iw5 files
+			if (name.starts_with("storage/iw5")
+				|| name.starts_with("storage/demonware/18409")
+				|| name == "games/iw5mp.exe"
+				|| name == "games/iw5sp.exe")
+			{
+				return true;
+			}
+
+			return false;
+		}
+
 		cdn_info parse_cdn_info(const std::string& json)
 		{
 			rapidjson::Document doc;
@@ -34,6 +48,12 @@ namespace components::pluto_updater
 				file_info file;
 				file.name = f["name"].GetString();
 				file.hash = f["hash"].GetString();
+
+				if (should_ignore(file.name))
+				{
+					continue;
+				}
+
 				info.files.push_back(std::move(file));
 			}
 
@@ -56,6 +76,11 @@ namespace components::pluto_updater
 
 		for (const auto& file : remote_info.files)
 		{
+			if (should_ignore(file.name))
+			{
+				continue;
+			}
+
 			auto local_path = base_path / file.name;
 			bool outdated = !utils::updater::verify_file(local_path, file.hash);
 
