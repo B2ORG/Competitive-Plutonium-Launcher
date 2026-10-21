@@ -37,7 +37,7 @@ workspace "competitive-pluto-launcher"
     objdir "%{wks.location}/obj"
     targetdir "%{wks.location}/bin/%{cfg.platform}/%{cfg.buildcfg}"
 
-    configurations { "Release" }
+    configurations { "Debug", "Release" }
     language "C++"
     cppdialect "C++23"
     architecture "x86"
@@ -54,8 +54,13 @@ workspace "competitive-pluto-launcher"
         defines { "NDEBUG" }
     filter {}
 
+    filter "configurations:Debug"
+        optimize "Debug"
+        defines { "DEBUG", "_DEBUG" }
+    filter {}
+
 project "competitive-pluto-launcher"
-    kind "ConsoleApp"
+    kind "WindowedApp"
     language "C++"
 
     pchheader "std_include.hpp"

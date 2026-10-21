@@ -1,29 +1,62 @@
 #include <std_include.hpp>
 
 #include "components/pluto_updater.hpp"
-#include "components/bootstrapper.hpp"
+#include "components/window.hpp"
+
+#include "components/ui/title_bar.hpp"
+
+namespace
+{
+	void draw_launcher()
+	{
+		const auto& io = ImGui::GetIO();
+
+		ImGui::SetNextWindowPos({ 0, 0 });
+		ImGui::SetNextWindowSize(io.DisplaySize);
+
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+
+		constexpr ImGuiWindowFlags flags =
+			ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+			ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus |
+			ImGuiWindowFlags_NoSavedSettings;
+
+		if (ImGui::Begin("##root", nullptr, flags))
+		{
+			title_bar::draw();
+			ImGui::SetCursorPos({ 16.0f, title_bar::title_bar_height + 16.0f });
+
+			ImGui::Text("Test...");
+		}
+
+		ImGui::End();
+
+		ImGui::PopStyleVar(2);
+	}
+}
 
 int main()
 {
-	// don't error out when the updater fails
-	try
+	const auto scr_width = GetSystemMetrics(SM_CXSCREEN);
+	const auto scr_height = GetSystemMetrics(SM_CYSCREEN);
+	const auto win_width = static_cast<int>(scr_width * 0.65f);
+	const auto win_height = static_cast<int>(scr_height * 0.67f);
+
+	if (!window::create(L"Competitive Pluto Launcher", win_width, win_height))
 	{
-		components::pluto_updater::run();
-	}
-	catch (const std::exception& e)
-	{
-		printf("Failed to check for Competitive Plutonium updates: %s\n", e.what());
+		return -1;
 	}
 
-	try
-	{
-		components::bootstrapper::rename();
-		components::bootstrapper::run();
-	}
-	catch (const std::exception& e)
-	{
-		MessageBoxA(NULL, e.what(), "Error", MB_OK | MB_ICONERROR);
-	}
+	window::run(draw_launcher);
+	window::destroy();
+
+	// TODO: save settings
 
 	return 0;
+}
+
+int __stdcall WinMain(HINSTANCE, HINSTANCE, PSTR, int)
+{
+	return main();
 }

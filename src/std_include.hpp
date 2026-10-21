@@ -29,6 +29,14 @@
 #include <unordered_set>
 #include <ShlObj.h>
 
+#ifdef max
+#undef max
+#endif
+
+#ifdef min
+#undef min
+#endif
+
 #include <curl/curl.h>
 #include <rapidjson/document.h>
 #include <rapidjson/istreamwrapper.h>
@@ -42,3 +50,15 @@
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "normaliz.lib")
 #pragma comment(lib, "secur32.lib")
+
+#include <windowsx.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+
+// submodules
+#include <d3d9.h>
+#pragma comment(lib, "d3d9.lib")
+
+#include <imgui.h>
+#include <backends/imgui_impl_win32.h>
+#include <backends/imgui_impl_dx9.h>

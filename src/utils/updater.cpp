@@ -1,7 +1,11 @@
 #include <std_include.hpp>
 
 #include "updater.hpp"
+
+#pragma warning(push)
+#pragma warning(disable: 4310)
 #include "sha1.hpp"
+#pragma warning(pop)
 
 namespace utils::updater
 {

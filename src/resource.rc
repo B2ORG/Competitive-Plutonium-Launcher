@@ -85,6 +85,10 @@ END
 
 ID_ICON               ICON   "resources/icon.ico"
 ICON_IMAGE            RCDATA "resources/icon.png"
+IDR_LOGO              RCDATA "resources/logo.png"
+IDR_FONT_INTER        RCDATA "resources/inter.ttf"
+IDR_FONT_INTER_BOLD   RCDATA "resources/inter_bold.ttf"
+IDR_FONT_INTER_BLACK  RCDATA "resources/inter_black.ttf"
 
 #endif    // English (United States) resources
 /////////////////////////////////////////////////////////////////////////////

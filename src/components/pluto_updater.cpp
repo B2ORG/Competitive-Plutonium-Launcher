@@ -2,8 +2,9 @@
 
 #include "bootstrapper.hpp"
 #include "pluto_updater.hpp"
-#include "utils/updater.hpp"
-#include "utils/plutonium.hpp"
+
+#include <utils/updater.hpp>
+#include <utils/plutonium.hpp>
 
 namespace components::pluto_updater
 {
@@ -67,12 +68,12 @@ namespace components::pluto_updater
 		bootstrapper::restore_name();
 
 		const auto base_path = utils::plutonium::get_appdata_path();
-		const auto* url = utils::plutonium::UPDATER_URL;
-		const auto remote_json = utils::updater::http_get(url);
+		const auto remote_json = utils::updater::http_get(UPDATER_URL);
 		const auto remote_info = parse_cdn_info(remote_json);
-		auto has_updated = false;
 
 		printf("Searching \"%ws\" for updates...\n", base_path.c_str());
+
+		auto has_updated = false;
 
 		for (const auto& file : remote_info.files)
 		{
