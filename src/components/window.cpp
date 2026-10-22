@@ -233,6 +233,11 @@ namespace window
 		IMGUI_CHECKVERSION();
 		ImGui::CreateContext();
 
+		// nuke imgui.ini
+		auto& io = ImGui::GetIO();
+		io.IniFilename = nullptr;
+
+		// custom fonts
 		fonts::init();
 		ImGui::StyleColorsDark();
 
