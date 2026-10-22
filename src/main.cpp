@@ -39,6 +39,13 @@ namespace
 
 int main()
 {
+	// TODO: run updater before loading the config
+
+	if (!config::load())
+	{
+		config::save_defaults();
+	}
+
 	const auto scr_width = GetSystemMetrics(SM_CXSCREEN);
 	const auto scr_height = GetSystemMetrics(SM_CYSCREEN);
 	const auto win_width = static_cast<int>(scr_width * 0.65f);
@@ -63,10 +70,9 @@ int main()
 		}
 	});
 
+	config::save();
 	intro::shutdown();
 	window::destroy();
-
-	// TODO: save settings
 
 	return 0;
 }

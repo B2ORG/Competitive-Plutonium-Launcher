@@ -71,6 +71,8 @@
 #include <rapidjson/writer.h>
 
 #include <utils/io.hpp>
+#include <utils/json_struct.hpp>
+#include <components/config.hpp>
 
 #include <d3d9.h>
 #pragma comment(lib, "d3d9.lib")
