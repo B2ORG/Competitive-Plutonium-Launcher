@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "intro.hpp"
+#include "title_bar.hpp"
 #include "resource.hpp"
 
 #include "utils/imgui/draw.hpp"
@@ -45,8 +46,8 @@ namespace intro
 		const bool finished = player.finished();
 		const auto& frame = player.update();
 
-		const ImVec2 pos{ 0.0f, 0.0f };
-		const ImVec2 size{ io.DisplaySize.x, io.DisplaySize.y };
+		const ImVec2 pos{ 0.0f, title_bar::title_bar_height };
+		const ImVec2 size{ io.DisplaySize.x, io.DisplaySize.y - title_bar::title_bar_height };
 
 		ImGui::SetNextWindowPos(pos);
 		ImGui::SetNextWindowSize(size);

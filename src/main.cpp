@@ -26,9 +26,16 @@ namespace
 		if (ImGui::Begin("##root", nullptr, flags))
 		{
 			title_bar::draw();
-			ImGui::SetCursorPos({ 16.0f, title_bar::title_bar_height + 16.0f });
 
-			ImGui::Text("Test...");
+			if (intro::playing())
+			{
+				intro::draw();
+			}
+			else
+			{
+				ImGui::SetCursorPos({ 16.0f, title_bar::title_bar_height + 16.0f });
+				ImGui::Text("Test...");
+			}
 		}
 
 		ImGui::End();
@@ -57,18 +64,9 @@ int main()
 	}
 
 	intro::start();
+	window::run(draw_launcher);
 
-	window::run([]()
-	{
-		if (intro::playing())
-		{
-			intro::draw();
-		}
-		else
-		{
-			draw_launcher();
-		}
-	});
+	// closed it
 
 	config::save();
 	intro::shutdown();
