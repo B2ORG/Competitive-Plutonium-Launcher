@@ -48,6 +48,11 @@ namespace
 
 		ImGui::PopStyleVar(2);
 	}
+
+	void set_game_selection(const size_t& id)
+	{
+		game_list::selected_game_id = id;
+	}
 }
 
 int main()
@@ -58,6 +63,9 @@ int main()
 	{
 		config::save_defaults();
 	}
+
+	// set last game played from the config
+	set_game_selection(config::info.last_played_id);
 
 	const auto scr_width = GetSystemMetrics(SM_CXSCREEN);
 	const auto scr_height = GetSystemMetrics(SM_CYSCREEN);

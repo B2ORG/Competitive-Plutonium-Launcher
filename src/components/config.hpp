@@ -13,7 +13,8 @@ namespace config
 
 	struct user_config
 	{
-		std::string username, last_played_id;
+		std::string username;
+		size_t last_played_id;
 		std::vector<game_info> game_settings;
 		bool show_startup_cinematic;
 

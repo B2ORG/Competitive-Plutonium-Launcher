@@ -10,6 +10,7 @@
 namespace game_list
 {
 	const float sidebar_width = 75.0f;
+	size_t selected_game_id = 0;
 
 	namespace
 	{
@@ -19,7 +20,6 @@ namespace game_list
 		constexpr auto icon_rounding = 8.0f;
 
 		std::vector<anim::state> anims;
-		size_t selected = 0;
 
 		void init_anims()
 		{
@@ -31,9 +31,9 @@ namespace game_list
 			anims.assign(games::game_list.size(), {});
 
 			// the starting selection shouldn't fade in
-			if (selected < anims.size())
+			if (selected_game_id < anims.size())
 			{
-				anims[selected].select = 1.0f;
+				anims[selected_game_id].select = 1.0f;
 			}
 		}
 
@@ -141,10 +141,11 @@ namespace game_list
 
 			if (item.clicked)
 			{
-				selected = i;
+				selected_game_id = i;
+				config::info.last_played_id = i;
 			}
 
-			const auto f = anim::advance(anims[i], item.hovered, selected == i, step);
+			const auto f = anim::advance(anims[i], item.hovered, selected_game_id == i, step);
 
 			draw_icon(g, item.min, f);
 			draw_outline(g, item.min, item.max, f);
