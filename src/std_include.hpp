@@ -27,7 +27,15 @@
 #include <random>
 #include <array>
 #include <unordered_set>
+#include <atomic>
 #include <ShlObj.h>
+
+// video loading
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <shlwapi.h>
+#include <wrl/client.h>
 
 #ifdef max
 #undef max
@@ -37,6 +45,25 @@
 #undef min
 #endif
 
+#include <windowsx.h>
+#include <dwmapi.h>
+#pragma comment(lib, "dwmapi.lib")
+
+// http
+#pragma comment(lib, "ws2_32.lib")
+#pragma comment(lib, "advapi32.lib")
+#pragma comment(lib, "crypt32.lib")
+#pragma comment(lib, "normaliz.lib")
+#pragma comment(lib, "secur32.lib")
+
+// video loading
+#pragma comment(lib, "mfplat.lib")
+#pragma comment(lib, "mfreadwrite.lib")
+#pragma comment(lib, "mfuuid.lib")
+#pragma comment(lib, "shlwapi.lib")
+#pragma comment(lib, "ole32.lib")
+
+// submodules
 #include <curl/curl.h>
 #include <rapidjson/document.h>
 #include <rapidjson/istreamwrapper.h>
@@ -45,17 +72,6 @@
 
 #include <utils/io.hpp>
 
-#pragma comment(lib, "ws2_32.lib")
-#pragma comment(lib, "advapi32.lib")
-#pragma comment(lib, "crypt32.lib")
-#pragma comment(lib, "normaliz.lib")
-#pragma comment(lib, "secur32.lib")
-
-#include <windowsx.h>
-#include <dwmapi.h>
-#pragma comment(lib, "dwmapi.lib")
-
-// submodules
 #include <d3d9.h>
 #pragma comment(lib, "d3d9.lib")
 

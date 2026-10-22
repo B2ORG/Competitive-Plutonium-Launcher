@@ -3,6 +3,7 @@
 #include "components/pluto_updater.hpp"
 #include "components/window.hpp"
 
+#include "components/ui/intro.hpp"
 #include "components/ui/title_bar.hpp"
 
 namespace
@@ -41,14 +42,28 @@ int main()
 	const auto scr_width = GetSystemMetrics(SM_CXSCREEN);
 	const auto scr_height = GetSystemMetrics(SM_CYSCREEN);
 	const auto win_width = static_cast<int>(scr_width * 0.65f);
-	const auto win_height = static_cast<int>(scr_height * 0.67f);
+	const auto win_height = static_cast<int>(scr_height * 0.67f); // don't bother me about this number
 
 	if (!window::create(L"Competitive Pluto Launcher", win_width, win_height))
 	{
 		return -1;
 	}
 
-	window::run(draw_launcher);
+	intro::start();
+
+	window::run([]()
+	{
+		if (intro::playing())
+		{
+			intro::draw();
+		}
+		else
+		{
+			draw_launcher();
+		}
+	});
+
+	intro::shutdown();
 	window::destroy();
 
 	// TODO: save settings

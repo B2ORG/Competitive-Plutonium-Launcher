@@ -65,7 +65,7 @@ namespace title_bar
 			x += 8.0f;
 
 			draw::text_centered_y(fonts::font_type::bold, title_text_size,
-				x, mid_y, icon_color, "COMPETITIVE");
+				x, mid_y, icon_color, "COMPETITIVE LAUNCHER");
 		}
 
 		void draw_top_buttons(float win_width)

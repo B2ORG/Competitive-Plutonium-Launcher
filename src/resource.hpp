@@ -9,3 +9,4 @@
 #define IDR_FONT_INTER_BLACK 107
 
 #define IDR_LOGO 115
+#define IDR_INTRO 116

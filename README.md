@@ -11,6 +11,8 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
 - [x] Automatically install/update from the Plutonium competitive branch (oldstable).
     - [x] Omit IW5 files, they are not needed for Zombies.
 - [x] Imgui UI, similar to what prod is using.
+- [x] Add Plutonium cinematic on startup.
+- [ ] Add way to toggle the startup cinematic.
 - [ ] Prompt the user to set/edit their in-game username.
 - [ ] Game launching
     - [ ] Game list, maybe similar to CODR's home page?
@@ -22,5 +24,4 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
 - Automatically download/update the latest required community patches for both WaW & Black Ops II upon launching those games.
 - Ability to download every competitive tool per the user requesting it, will require communicating with Zi0's website for the latest versions of these files.
 - Ability to add the client as a Non-Steam game with a single click, launching it like this helps. (https://developer.valvesoftware.com/wiki/Add_Non-Steam_Game)
-- Add Plutonium cinematic on startup, with a way to toggle it.
 - Add buttons for each game that link to it's Twitch category, with the text "Watch competitive players here!". 
