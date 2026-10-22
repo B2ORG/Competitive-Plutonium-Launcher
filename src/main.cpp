@@ -5,6 +5,7 @@
 
 #include "components/ui/intro.hpp"
 #include "components/ui/title_bar.hpp"
+#include "components/ui/game_list.hpp"
 
 namespace
 {
@@ -27,13 +28,18 @@ namespace
 		{
 			title_bar::draw();
 
-			if (intro::playing())
+			if (config::info.show_startup_cinematic
+				&& intro::playing())
 			{
 				intro::draw();
 			}
 			else
 			{
-				ImGui::SetCursorPos({ 16.0f, title_bar::title_bar_height + 16.0f });
+				game_list::draw();
+
+				const auto padding = 16.0f;
+				ImGui::SetCursorPos({ game_list::sidebar_width + padding,
+					title_bar::title_bar_height + padding });
 				ImGui::Text("Test...");
 			}
 		}

@@ -10,33 +10,31 @@
 namespace title_bar
 {
 	const float title_bar_height = 45.0f;
+	const auto border_color = IM_COL32(32, 45, 71, 255);
 
 	namespace
 	{
 		constexpr auto button_width = 45.0f;
-
 		constexpr auto bar_color = IM_COL32(17, 24, 38, 255);
 		constexpr auto hover_color = IM_COL32(255, 255, 255, 25);
-		constexpr auto close_hover_color = IM_COL32(232, 17, 35, 255);
-		constexpr auto icon_color = IM_COL32(255, 255, 255, 255);
+		constexpr auto icon_color = IM_COL32_WHITE;
+		constexpr auto separator_color = IM_COL32(255, 255, 255, 55);
 
-		constexpr auto logo_height = 29.0f;
-		constexpr auto title_text_size = 16.0f;
-		constexpr auto separator_color = IM_COL32(255, 255, 255, 115);
-
-		bool corner_button(const char* id, const float x, const bool is_close, ImVec2& center)
+		bool corner_button(const char* id, const float x, ImVec2& center)
 		{
 			ImGui::SetCursorPos({ x, 0.0f });
+
+			const auto is_close = !std::strcmp(id, "##close");
 			const bool clicked = ImGui::InvisibleButton(id, { button_width, title_bar_height });
 
 			const auto min = ImGui::GetItemRectMin();
 			const auto max = ImGui::GetItemRectMax();
 
 			// a nice lil hover effect
-			// TODO: made the rect fade in
 			if (ImGui::IsItemHovered())
 			{
-				draw::rect_filled(min, max, is_close ? close_hover_color : hover_color);
+				const auto close_color = IM_COL32(232, 17, 35, 255);
+				draw::rect_filled(min, max, is_close ? close_color : hover_color);
 			}
 
 			center = { std::floor((min.x + max.x) * 0.5f) + 0.5f,
@@ -50,22 +48,17 @@ namespace title_bar
 			const float mid_y = origin.y + title_bar_height * 0.5f;
 
 			// logo
-			const auto logo_size = draw::image_height(images::get(IDR_LOGO, static_cast<int>(logo_height)),
-				{ x, mid_y - logo_height * 0.5f }, logo_height);
+			const auto height = 29.0f;
+			const auto logo_size = draw::image_height(images::get(IDR_LOGO, static_cast<int>(height)),
+				{ x, mid_y - height * 0.5f }, height);
 			if (logo_size.x > 0.0f)
 			{
-				x += logo_size.x + 8.0f;
+				x += logo_size.x + 5.0f;
 			}
 
-			// "| COMPETITIVE"
-			const float sep_x = std::floor(x) + 1.0f;
-			constexpr float sep_half = 9.0f;
-			draw::line({ sep_x, std::round(mid_y - sep_half) },
-				{ sep_x, std::round(mid_y + sep_half) }, separator_color);
-			x += 8.0f;
-
-			draw::text_centered_y(fonts::font_type::bold, title_text_size,
-				x, mid_y, icon_color, "COMPETITIVE LAUNCHER");
+			// indicator so casuals do not get confused
+			draw::text_centered_y(fonts::font_type::bold, 16.0f,
+				x, mid_y, icon_color, "COMPETITIVE");
 		}
 
 		void draw_top_buttons(float win_width)
@@ -74,14 +67,14 @@ namespace title_bar
 			ImVec2 c{};
 
 			// _ button
-			if (corner_button("##min", buttons_x, false, c))
+			if (corner_button("##min", buttons_x, c))
 			{
 				window::minimize();
 			}
 			draw::line({ c.x - 5, c.y }, { c.x + 5, c.y }, icon_color);
 
 			// X button
-			if (corner_button("##close", buttons_x + button_width, true, c))
+			if (corner_button("##close", buttons_x + button_width, c))
 			{
 				window::close();
 			}
@@ -97,6 +90,11 @@ namespace title_bar
 
 		// background
 		draw::rect_filled(origin, { origin.x + win_width, origin.y + title_bar_height }, bar_color);
+
+		draw::rect_filled(
+			{ origin.x, origin.y + title_bar_height - 1.0f },
+			{ origin.x + win_width, origin.y + title_bar_height },
+			border_color);
 
 		draw_logo(origin);
 		draw_top_buttons(win_width);

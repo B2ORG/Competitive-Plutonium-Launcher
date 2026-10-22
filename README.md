@@ -18,7 +18,7 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
     - [ ] Game list, maybe similar to CODR's home page?
     - [ ] Choosing/editing game folders, with an option to scan for their Steam game folder.
     - [ ] Option to run every game in "Compatibility Mode", which renames the bootstrapper to the game's original executable name from Steam, this helps with AMD driver timeouts and tool compatibility.
-- [ ] Self updating, not sure where we want to pull the version data from though.
+- [ ] Self updating via B2 request.
 
 ## Planned Features
 - Automatically download/update the latest required community patches for both WaW & Black Ops II upon launching those games.

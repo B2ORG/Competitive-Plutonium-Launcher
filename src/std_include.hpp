@@ -70,13 +70,16 @@
 #include <rapidjson/ostreamwrapper.h>
 #include <rapidjson/writer.h>
 
-#include <utils/io.hpp>
-#include <utils/json_struct.hpp>
-#include <components/config.hpp>
-
 #include <d3d9.h>
 #pragma comment(lib, "d3d9.lib")
 
 #include <imgui.h>
 #include <backends/imgui_impl_win32.h>
 #include <backends/imgui_impl_dx9.h>
+
+// stuff we'll need
+#include <utils/io.hpp>
+#include <utils/json_struct.hpp>
+
+#include <components/games.hpp>
+#include <components/config.hpp>

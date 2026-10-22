@@ -20,6 +20,8 @@ namespace config
 		JS_OBJ(username, last_played_id, game_settings, show_startup_cinematic);
 	};
 
+	extern user_config info;
+
 	void save_defaults();
 	void save();
 	bool load();

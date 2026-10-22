@@ -90,6 +90,9 @@ IDR_FONT_INTER_BOLD   RCDATA "resources/inter_bold.ttf"
 IDR_FONT_INTER_BLACK  RCDATA "resources/inter_black.ttf"
 IDR_LOGO              RCDATA "resources/logo.png"
 IDR_INTRO             RCDATA "resources/intro.mp4"
+IDR_WAW_ICON          RCDATA "resources/t4.png"
+IDR_BO1_ICON          RCDATA "resources/t5.png"
+IDR_BO2_ICON          RCDATA "resources/t6.png"
 
 #endif    // English (United States) resources
 /////////////////////////////////////////////////////////////////////////////
