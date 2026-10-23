@@ -35,10 +35,14 @@ namespace title_bar
 			{
 				const auto close_color = IM_COL32(232, 17, 35, 255);
 				draw::rect_filled(min, max, is_close ? close_color : hover_color);
+				ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 			}
 
-			center = { std::floor((min.x + max.x) * 0.5f) + 0.5f,
-				std::floor((min.y + max.y) * 0.5f) + 0.5f };
+			center = {
+				std::floor((min.x + max.x) * 0.5f) + 0.5f,
+				std::floor((min.y + max.y) * 0.5f) + 0.5f
+			};
+
 			return clicked;
 		}
 

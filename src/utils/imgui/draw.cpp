@@ -12,6 +12,27 @@ namespace draw
 		}
 	}
 
+	button::result button::place(const ImVec2& pos)
+	{
+		ImGui::SetCursorScreenPos(pos);
+
+		const auto clicked = ImGui::InvisibleButton(this->id_, this->size_);
+		const auto hovered = ImGui::IsItemHovered();
+
+		if (hovered)
+		{
+			ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+		}
+
+		return
+		{
+			clicked,
+			hovered,
+			ImGui::GetItemRectMin(),
+			ImGui::GetItemRectMax()
+		};
+	}
+
 	void line(const ImVec2 from, const ImVec2 to, const ImU32 color, const float thickness)
 	{
 		draw_list()->AddLine(from, to, color, thickness);
@@ -83,21 +104,5 @@ namespace draw
 
 		image(tex, pos, size, tint);
 		return size;
-	}
-
-	float approach(const float current, const float target, const float step)
-	{
-		return current < target ? std::min(current + step, target) : std::max(current - step, target);
-	}
-
-	float ease(const float t)
-	{
-		return t * t * (3.0f - 2.0f * t);
-	}
-
-	ImU32 scale_alpha(const ImU32 color, const float factor)
-	{
-		const auto alpha = static_cast<ImU32>(static_cast<float>(color >> IM_COL32_A_SHIFT) * std::clamp(factor, 0.0f, 1.0f));
-		return (color & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
 	}
 }

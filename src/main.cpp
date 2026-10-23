@@ -6,6 +6,7 @@
 #include "components/ui/intro.hpp"
 #include "components/ui/title_bar.hpp"
 #include "components/ui/game_list.hpp"
+#include "components/ui/game_page.hpp"
 
 namespace
 {
@@ -36,21 +37,18 @@ namespace
 			else
 			{
 				game_list::draw();
-
-				const auto padding = 16.0f;
-				ImGui::SetCursorPos({ game_list::sidebar_width + padding,
-					title_bar::title_bar_height + padding });
-				ImGui::Text("Test...");
+				ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
+				game_page::draw();
 			}
 		}
 
 		ImGui::End();
-
 		ImGui::PopStyleVar(2);
 	}
 
 	void set_game_selection(const size_t& id)
 	{
+		game_page::current_game = &games::game_list.at(id);
 		game_list::selected_game_id = id;
 	}
 }
@@ -69,8 +67,9 @@ int main()
 
 	const auto scr_width = GetSystemMetrics(SM_CXSCREEN);
 	const auto scr_height = GetSystemMetrics(SM_CYSCREEN);
-	const auto win_width = static_cast<int>(scr_width * 0.65f);
-	const auto win_height = static_cast<int>(scr_height * 0.67f); // don't bother me about this number
+	const auto win_scale = 0.65f;
+	const auto win_width = static_cast<int>(scr_width * win_scale);
+	const auto win_height = static_cast<int>(scr_height * win_scale);
 
 	if (!window::create(L"Competitive Pluto Launcher", win_width, win_height))
 	{
