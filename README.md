@@ -12,16 +12,23 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
     - [x] Omit IW5 files, they are not needed for Zombies.
 - [x] Imgui UI, similar to what prod is using.
 - [x] Add Plutonium cinematic on startup.
-- [ ] Add way to toggle the startup cinematic.
-- [ ] Prompt the user to set/edit their in-game username.
-- [ ] Game launching
-    - [ ] Game list, maybe similar to CODR's home page?
+- [x] Game selector
+- [x] Display game info and play button (won't do anything just yet).
+- [ ] Self updating via B2 endpoints, should run before Plutonium updates are attempted.
+- [ ] Updater popup to show progress for both self and Plutonium updates.
+- [ ] Global settings popup, button should be next to the corner buttons on the title bar, will contain non-game specific stuff:
+    - [ ] Startup cinematic toggle.
+    - [ ] In-game name editing.
+- [ ] Prompt the user to set/edit their in-game name on first start.
+- [ ] Game settings popup
     - [ ] Choosing/editing game folders, with an option to scan for their Steam game folder.
     - [ ] Option to run every game in "Compatibility Mode", which renames the bootstrapper to the game's original executable name from Steam, this helps with AMD driver timeouts and tool compatibility.
-- [ ] Self updating via B2 request.
+- [ ] Reimplement launching, since it was stripped out during repurposing.
 
 ## Planned Features
 - Automatically download/update the latest required community patches for both WaW & Black Ops II upon launching those games.
 - Ability to download every competitive tool per the user requesting it, will require communicating with Zi0's website for the latest versions of these files.
 - Ability to add the client as a Non-Steam game with a single click, launching it like this helps. (https://developer.valvesoftware.com/wiki/Add_Non-Steam_Game)
-- Add buttons for each game that link to it's Twitch category, with the text "Watch competitive players here!". 
+- Add buttons for each game that link to it's Twitch category, with the text "Watch competitive players here!".
+- Show locally installed Plutonium version somewhere.
+- Additional launch arguments, such as the `-lgbtq` flag.
