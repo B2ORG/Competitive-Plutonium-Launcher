@@ -7,6 +7,7 @@
 
 #include <utils/plutonium.hpp>
 #include <utils/string.hpp>
+#include <utils/http.hpp>
 
 #define ORIGINAL_NAME "plutonium-bootstrapper-win32.exe"
 
@@ -55,17 +56,9 @@ namespace bootstrapper
 			PROCESS_INFORMATION pi{};
 			si.cb = sizeof(si);
 
-			if (!CreateProcessW(
-				nullptr,
-				cmd_buf.data(),
-				nullptr,
-				nullptr,
-				FALSE,
-				0,
-				nullptr,
-				working_dir.c_str(),
-				&si,
-				&pi))
+			if (!CreateProcessW(nullptr, cmd_buf.data(),
+				nullptr, nullptr, FALSE, 0, nullptr,
+				working_dir.c_str(), &si, &pi))
 			{
 				throw std::runtime_error("Failed to launch plutonium bootstrapper");
 			}
@@ -92,9 +85,11 @@ namespace bootstrapper
 
 	void run()
 	{
-		// updater will need to know the original name
-		restore_name();
-		updater::pluto::run();
+		if (utils::http::has_internet_connection())
+		{
+			restore_name(); // updater will need to know the original name
+			updater::pluto::run();
+		}
 
 		const auto& game_info = config::get_game_info(game_page::current_game->slug);
 		auto bootstrapper_renamed = false;

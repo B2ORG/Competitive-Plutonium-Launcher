@@ -9,6 +9,8 @@
 #include "components/ui/game_page.hpp"
 #include "components/ui/settings.hpp"
 
+#include <utils/http.hpp>
+
 namespace
 {
 	void draw_launcher()
@@ -57,7 +59,10 @@ namespace
 int main()
 {
 #ifndef DEBUG
-	updater::self::run();
+	if (utils::http::has_internet_connection())
+	{
+		updater::self::run();
+	}
 #endif
 
 	if (!config::load())

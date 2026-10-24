@@ -24,6 +24,30 @@ namespace utils::http
 		}
 	}
 
+	bool has_internet_connection()
+	{
+		CURL* curl = curl_easy_init();
+		if (!curl)
+		{
+			return false;
+		}
+
+		curl_easy_setopt(curl, CURLOPT_URL, "https://cp.cloudflare.com/");
+		curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+		curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 2L);
+		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 3L);
+		curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+
+		const auto result = curl_easy_perform(curl);
+
+		long status_code = 0;
+		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status_code);
+
+		curl_easy_cleanup(curl);
+
+		return result == CURLE_OK && status_code >= 200 && status_code < 400;
+	}
+
 	std::string http_get(const std::string& url)
 	{
 		CURL* curl = curl_easy_init();
