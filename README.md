@@ -14,7 +14,7 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
 - [x] Add Plutonium cinematic on startup.
 - [x] Game selector
 - [x] Display game info and play button (won't do anything just yet).
-- [ ] Self updating via B2 endpoints, should run before Plutonium updates are attempted.
+- [x] Self updating via B2 endpoints.
 - [ ] Updater popup to show progress for both self and Plutonium updates.
 - [ ] Global settings popup, button should be next to the corner buttons on the title bar, will contain non-game specific stuff:
     - [ ] Startup cinematic toggle.
@@ -24,6 +24,7 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
     - [ ] Choosing/editing game folders, with an option to scan for their Steam game folder.
     - [ ] Option to run every game in "Compatibility Mode", which renames the bootstrapper to the game's original executable name from Steam, this helps with AMD driver timeouts and tool compatibility.
 - [ ] Reimplement launching, since it was stripped out during repurposing.
+    - [ ] Check for Plutonium updates before launching.
 
 ## Planned Features
 - Automatically download/update the latest required community patches for both WaW & Black Ops II upon launching those games.

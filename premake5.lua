@@ -156,7 +156,7 @@ workspace "competitive-pluto-launcher"
     filter {}
 
 project "competitive-pluto-launcher"
-    kind "WindowedApp"
+    kind "ConsoleApp"
     language "C++"
 
     pchheader "std_include.hpp"

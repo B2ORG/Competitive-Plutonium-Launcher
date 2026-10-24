@@ -81,6 +81,7 @@
 #include <version.hpp>
 
 #include <utils/io.hpp>
+#include <utils/nt.hpp>
 #include <utils/json_struct.hpp>
 
 #include <components/games.hpp>

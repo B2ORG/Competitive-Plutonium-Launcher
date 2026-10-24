@@ -1,0 +1,41 @@
+#pragma once
+
+namespace updater
+{
+	struct file_info
+	{
+		std::string name;
+		std::string hash;
+	};
+
+	// used for cdn.plutoniummod.com
+	struct pluto_cdn_info
+	{
+		std::string product;
+		unsigned int revision;
+		std::string base_url;
+		std::vector<file_info> files{};
+	};
+
+	// used for b2.wtf
+	struct self_cdn_info
+	{
+		std::string version, sha1;
+		size_t size;
+		std::string url, released_at;
+	};
+
+	namespace pluto
+	{
+		bool should_ignore(const std::string& name);
+		pluto_cdn_info parse_cdn_info(const std::string& data);
+		void run();
+	}
+
+	namespace self
+	{
+		void update_self(const self_cdn_info* info, utils::nt::library& self);
+		self_cdn_info* parse_cdn_info(const std::string& data);
+		void run();
+	}
+}

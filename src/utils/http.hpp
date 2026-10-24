@@ -1,6 +1,6 @@
 #pragma once
 
-namespace utils::updater
+namespace utils::http
 {
 	std::string http_get(const std::string& url);
 	void download_file(const std::string& url, const std::filesystem::path& dest);

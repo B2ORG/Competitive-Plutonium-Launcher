@@ -1,6 +1,6 @@
 #include <std_include.hpp>
 
-#include "components/pluto_updater.hpp"
+#include "components/updater.hpp"
 #include "components/window.hpp"
 
 #include "components/ui/intro.hpp"
@@ -55,7 +55,9 @@ namespace
 
 int main()
 {
-	// TODO: run updater before loading the config
+#ifndef DEBUG
+	updater::self::run();
+#endif
 
 	if (!config::load())
 	{
