@@ -2,6 +2,8 @@
 
 #include "game_page.hpp"
 #include "game_list.hpp"
+#include "settings.hpp"
+#include "resource.hpp"
 
 #include <utils/imgui/draw.hpp>
 
@@ -14,9 +16,12 @@ namespace game_page
 		constexpr auto padding = 50.0f;
 		constexpr auto text_size = 55.0f;
 		constexpr auto button_height = 50.0f;
+		constexpr auto play_width = 175.0f;
+		constexpr auto button_gap = 12.0f;
 		const auto x_pos = game_list::sidebar_width + padding;
 
-		draw::button play_button("##play", { 175.0f, button_height });
+		draw::button play_button("##play", { play_width, button_height });
+		draw::button settings_button("##game_settings", { button_height, button_height });
 
 		// TODO: replace this when we get proper images
 		void not_permanent_background(const ImVec2 origin, const ImVec2 size)
@@ -106,6 +111,25 @@ namespace game_page
 			}
 		}
 
+		void draw_settings_button(float buttons_y)
+		{
+			constexpr auto icon_size = 24.0f;
+
+			const auto button = settings_button.place({ x_pos + play_width + button_gap, buttons_y });
+
+			draw::rect_filled(button.min, button.max,
+				button.hovered ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 35), 5.0f);
+
+			draw::image(images::get(IDR_SETTINGS_ICON, static_cast<int>(icon_size)),
+				{ (button.min.x + button.max.x - icon_size) * 0.5f, (button.min.y + button.max.y - icon_size) * 0.5f },
+				{ icon_size, icon_size });
+
+			if (button.clicked)
+			{
+				settings::open_game_settings(*current_game);
+			}
+		}
+
 		void draw_game_info(float name_y)
 		{
 			auto name = current_game->name; // hello me in the future, this is an intentional copy
@@ -145,5 +169,6 @@ namespace game_page
 		not_permanent_background(origin, size);
 		draw_game_info(name_y);
 		draw_play_button(buttons_y);
+		draw_settings_button(buttons_y);
 	}
 }

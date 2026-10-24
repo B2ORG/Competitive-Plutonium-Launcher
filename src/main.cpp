@@ -7,6 +7,7 @@
 #include "components/ui/title_bar.hpp"
 #include "components/ui/game_list.hpp"
 #include "components/ui/game_page.hpp"
+#include "components/ui/settings.hpp"
 
 namespace
 {
@@ -20,7 +21,7 @@ namespace
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 
-		constexpr ImGuiWindowFlags flags =
+		constexpr auto flags =
 			ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
 			ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus |
 			ImGuiWindowFlags_NoSavedSettings;
@@ -29,8 +30,7 @@ namespace
 		{
 			title_bar::draw();
 
-			if (config::info.show_startup_cinematic
-				&& intro::playing())
+			if (intro::playing())
 			{
 				intro::draw();
 			}
@@ -39,6 +39,7 @@ namespace
 				game_list::draw();
 				ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
 				game_page::draw();
+				settings::draw();
 			}
 		}
 
@@ -78,7 +79,11 @@ int main()
 		return -1;
 	}
 
-	intro::start();
+	if (config::info.show_startup_cinematic)
+	{
+		intro::start();
+	}
+
 	window::run(draw_launcher);
 
 	// closed it

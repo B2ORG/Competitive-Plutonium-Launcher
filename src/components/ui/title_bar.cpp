@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "title_bar.hpp"
+#include "settings.hpp"
 #include "components/window.hpp"
 
 #include "resource.hpp"
@@ -70,6 +71,17 @@ namespace title_bar
 			const float buttons_x = win_width - button_width * 2.0f;
 			ImVec2 c{};
 
+			// settings
+			if (corner_button("##settings", buttons_x - button_width, c))
+			{
+				settings::open_settings();
+			}
+
+			constexpr auto icon_size = 20.0f;
+			draw::image(images::get(IDR_SETTINGS_ICON, static_cast<int>(icon_size)),
+				{ std::floor(c.x) - icon_size * 0.5f, std::floor(c.y) - icon_size * 0.5f },
+				{ icon_size, icon_size });
+
 			// _ button
 			if (corner_button("##min", buttons_x, c))
 			{
@@ -104,7 +116,7 @@ namespace title_bar
 		draw_top_buttons(win_width);
 
 		// make this draggable
-		const float drag_width = win_width - button_width * 2.0f;
+		const float drag_width = win_width - button_width * 3.0f;
 		window::set_draggable_region(static_cast<int>(title_bar_height), static_cast<int>(drag_width));
 	}
 }

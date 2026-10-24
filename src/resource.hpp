@@ -14,3 +14,5 @@
 #define IDR_WAW_ICON 117
 #define IDR_BO1_ICON 118
 #define IDR_BO2_ICON 119
+
+#define IDR_SETTINGS_ICON 120

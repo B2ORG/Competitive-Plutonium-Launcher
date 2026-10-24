@@ -23,6 +23,8 @@ namespace config
 
 	extern user_config info;
 
+	game_info& get_game_info(const std::string& slug);
+
 	void save_defaults();
 	void save();
 	bool load();

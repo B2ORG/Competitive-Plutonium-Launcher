@@ -31,6 +31,19 @@ namespace config
 		}
 	}
 
+	game_info& get_game_info(const std::string& slug)
+	{
+		auto& entries = info.game_settings;
+
+		const auto it = std::ranges::find(entries, slug, &game_info::slug);
+		if (it != entries.end())
+		{
+			return *it;
+		}
+
+		return entries.emplace_back(game_info{ slug, {}, {}, false });
+	}
+
 	void save_defaults()
 	{
 		info = get_default_config();

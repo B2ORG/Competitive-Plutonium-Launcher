@@ -35,6 +35,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <shlwapi.h>
+#include <shobjidl.h>
 #include <wrl/client.h>
 
 #ifdef max
@@ -48,6 +49,7 @@
 #include <windowsx.h>
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
+#pragma comment(lib, "shell32.lib")
 
 // http
 #pragma comment(lib, "ws2_32.lib")

@@ -93,6 +93,7 @@ IDR_INTRO             RCDATA "resources/intro.mp4"
 IDR_WAW_ICON          RCDATA "resources/t4.png"
 IDR_BO1_ICON          RCDATA "resources/t5.png"
 IDR_BO2_ICON          RCDATA "resources/t6.png"
+IDR_SETTINGS_ICON     RCDATA "resources/settings.png"
 
 #endif    // English (United States) resources
 /////////////////////////////////////////////////////////////////////////////
