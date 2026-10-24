@@ -4,11 +4,11 @@ namespace config
 {
 	struct game_info
 	{
-		std::string slug, game_path;
+		std::string slug, install_path;
 		std::vector<std::string> launch_args;
 		bool compatibility_mode;
 
-		JS_OBJ(slug, game_path, launch_args, compatibility_mode);
+		JS_OBJ(slug, install_path, launch_args, compatibility_mode);
 	};
 
 	struct user_config

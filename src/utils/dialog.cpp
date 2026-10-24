@@ -1,42 +1,10 @@
 #include <std_include.hpp>
 
 #include "dialog.hpp"
+#include "string.hpp"
 
 namespace utils::dialog
 {
-	namespace
-	{
-		std::wstring to_wide(const std::string& text)
-		{
-			if (text.empty())
-			{
-				return {};
-			}
-
-			const auto length = static_cast<int>(text.size());
-			const auto size = MultiByteToWideChar(CP_UTF8, 0, text.data(), length, nullptr, 0);
-
-			std::wstring result(static_cast<size_t>(size), L'\0');
-			MultiByteToWideChar(CP_UTF8, 0, text.data(), length, result.data(), size);
-
-			return result;
-		}
-
-		std::string to_utf8(const wchar_t* text)
-		{
-			const auto size = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
-			if (size <= 1)
-			{
-				return {};
-			}
-
-			std::string result(static_cast<size_t>(size - 1), '\0');
-			WideCharToMultiByte(CP_UTF8, 0, text, -1, result.data(), size, nullptr, nullptr);
-
-			return result;
-		}
-	}
-
 	std::optional<std::string> pick_folder(const HWND owner, const wchar_t* title, const std::string& initial_folder)
 	{
 		using Microsoft::WRL::ComPtr;
@@ -55,7 +23,7 @@ namespace utils::dialog
 				if (!initial_folder.empty())
 				{
 					ComPtr<IShellItem> folder;
-					if (SUCCEEDED(SHCreateItemFromParsingName(to_wide(initial_folder).c_str(), nullptr, IID_PPV_ARGS(&folder))))
+					if (SUCCEEDED(SHCreateItemFromParsingName(string::convert(initial_folder).c_str(), nullptr, IID_PPV_ARGS(&folder))))
 					{
 						dialog->SetFolder(folder.Get());
 					}
@@ -68,7 +36,7 @@ namespace utils::dialog
 
 					if (SUCCEEDED(dialog->GetResult(&item)) && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)))
 					{
-						result = to_utf8(path);
+						result = string::convert(path);
 						CoTaskMemFree(path);
 					}
 				}

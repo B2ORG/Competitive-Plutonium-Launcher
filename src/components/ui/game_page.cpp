@@ -4,6 +4,7 @@
 #include "game_list.hpp"
 #include "settings.hpp"
 #include "resource.hpp"
+#include "components/bootstrapper.hpp"
 
 #include <utils/imgui/draw.hpp>
 
@@ -107,7 +108,7 @@ namespace game_page
 
 			if (button.clicked)
 			{
-				// TODO: launch
+				bootstrapper::run();
 			}
 		}
 

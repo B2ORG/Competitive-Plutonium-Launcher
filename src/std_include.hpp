@@ -80,8 +80,6 @@
 #include <backends/imgui_impl_dx9.h>
 
 // stuff we'll need
-#include <version.hpp>
-
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
 #include <utils/json_struct.hpp>

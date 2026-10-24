@@ -6,7 +6,7 @@ namespace games
 {
 	struct game
 	{
-		std::string id, name, pluto_id;
+		std::string slug, name, pluto_id;
 		int icon_id;
 		ImU32 color;
 		std::string vanilla_binary_name; // for compatibility mode

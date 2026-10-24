@@ -5,6 +5,7 @@
 
 #include <utils/http.hpp>
 #include <utils/plutonium.hpp>
+#include <version.hpp>
 
 #define PLUTO_UPDATER_URL "https://cdn.plutoniummod.com/updater/oldstable/info.json"
 #define B2_UPDATER_URL "https://b2.wtf/api/pluto-oldstable/launcher"
@@ -68,9 +69,6 @@ namespace updater
 
 		void run()
 		{
-			// rename it back to its original name, the updater will need to know this information
-			bootstrapper::restore_name();
-
 			const auto base_path = utils::plutonium::get_appdata_path();
 			const auto remote_json = utils::http::http_get(PLUTO_UPDATER_URL);
 			const auto remote_info = pluto::parse_cdn_info(remote_json);
