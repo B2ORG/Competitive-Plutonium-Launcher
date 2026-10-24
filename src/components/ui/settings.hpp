@@ -6,7 +6,7 @@ namespace settings
 	{
 	public:
 		virtual ~setting() = default;
-		virtual void draw(const ImVec2 pos) {}
+		virtual void draw([[maybe_unused]] const ImVec2 pos) {}
 
 	protected:
 		setting(const std::string name, const std::string description)
