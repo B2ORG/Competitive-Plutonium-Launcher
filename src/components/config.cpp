@@ -11,20 +11,6 @@ namespace config
 
 	namespace
 	{
-		user_config get_default_config()
-		{
-			return
-			{
-				{}, {},
-				{
-					{ "t4", {}, {}, false },
-					{ "t5", {}, {}, false },
-					{ "t6", {}, {}, false },
-				},
-				true
-			};
-		}
-
 		std::filesystem::path get_config_path()
 		{
 			return utils::plutonium::get_appdata_path() / "launcher-config.json";
@@ -44,12 +30,6 @@ namespace config
 		return entries.emplace_back(game_settings{ slug, {}, {}, false });
 	}
 
-	void save_defaults()
-	{
-		info = get_default_config();
-		save();
-	}
-
 	void save()
 	{
 		const auto path = get_config_path();
@@ -62,7 +42,7 @@ namespace config
 		const auto path = get_config_path();
 		if (!utils::io::file_exists(path))
 		{
-			save_defaults();
+			save();
 			launcher::get()->first_start_ = true;
 			return true;
 		}

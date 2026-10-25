@@ -35,9 +35,9 @@ namespace bootstrapper
 			const config::game_settings& game_info)
 		{
 			const auto working_dir = utils::plutonium::get_appdata_path();
-			const auto username = utils::string::convert(config::info.username);
 			const auto install_path = utils::string::convert(game_info.install_path);
 			const auto binary_name = utils::string::convert(launcher::get()->current_game_->binary_name);
+			const auto username = utils::string::convert(config::info.username);
 
 			const auto launch_cmd =
 				L"\"" + bootstrapper_path.wstring() +

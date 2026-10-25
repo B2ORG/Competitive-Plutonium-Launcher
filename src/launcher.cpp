@@ -96,7 +96,7 @@ namespace launcher
 		return supported_games;
 	}
 
-	bool launcher::on_startup()
+	bool launcher::on_startup() const
 	{
 		get()->online_ = utils::http::has_internet_connection();
 
@@ -109,7 +109,7 @@ namespace launcher
 
 		if (!config::load())
 		{
-			config::save_defaults();
+			config::save();
 		}
 
 		// set last game played (technically selected) from the config
@@ -127,7 +127,7 @@ namespace launcher
 			return false;
 		}
 
-		if (config::info.show_startup_cinematic)
+		if (this->first_start_ || config::info.show_startup_cinematic)
 		{
 			intro::start();
 		}

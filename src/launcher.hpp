@@ -15,7 +15,7 @@ namespace launcher
 	public:
 		~launcher() = default;
 
-		bool on_startup();
+		bool on_startup() const;
 		void on_shutdown();
 		std::vector<game*> get_supported_games();
 
