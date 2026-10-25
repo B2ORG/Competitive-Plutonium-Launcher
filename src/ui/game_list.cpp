@@ -1,4 +1,3 @@
-
 #include <std_include.hpp>
 
 #include "game_list.hpp"

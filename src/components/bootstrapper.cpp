@@ -32,36 +32,33 @@ namespace bootstrapper
 		}
 
 		void launch(const std::filesystem::path& bootstrapper_path,
-			const config::game_settings& game_info)
+			const config::game_settings& settings)
 		{
 			const auto working_dir = utils::plutonium::get_appdata_path();
-			const auto install_path = utils::string::convert(game_info.install_path);
-			const auto binary_name = utils::string::convert(launcher::get()->current_game_->binary_name);
-			const auto username = utils::string::convert(config::info.username);
+			const auto working_dir_str = working_dir.generic_string();
 
-			const auto launch_cmd =
-				L"\"" + bootstrapper_path.wstring() +
-				L"\" " + binary_name + L" \"" + install_path + L"\"" +
-				L" -lan +name \"" + username + L"\"";
+			const auto& install_path = settings.install_path;
+			const auto& binary_name = launcher::get()->current_game_->binary_name;
+			const auto& username = config::info.username;
 
-			// TODO: add additional args
+			auto launch_cmd = std::format(
+				"\"{}\" {} \"{}\" -lan +name \"{}\" {}",
+				bootstrapper_path.generic_string(),
+				binary_name,
+				install_path,
+				username,
+				settings.additional_args
+			);
 
-			printf("Command: %ws\n", launch_cmd.c_str());
+			printf("Command: %s\n", launch_cmd.c_str());
 
-			// null terminator needed else it complains
-			std::vector<wchar_t> cmd_buf(launch_cmd.begin(), launch_cmd.end());
-			cmd_buf.push_back(L'\0');
-
-			STARTUPINFOW si{};
+			STARTUPINFO si{};
 			PROCESS_INFORMATION pi{};
 			si.cb = sizeof(si);
 
-			if (!CreateProcessW(nullptr, cmd_buf.data(),
-				nullptr, nullptr, FALSE, 0, nullptr,
-				working_dir.c_str(), &si, &pi))
-			{
-				throw std::runtime_error("Failed to launch plutonium bootstrapper");
-			}
+			CreateProcessA(nullptr, launch_cmd.data(), nullptr, nullptr, false, NULL, nullptr,
+				working_dir_str.c_str(),
+				&si, &pi);
 
 			CloseHandle(pi.hProcess);
 			CloseHandle(pi.hThread);

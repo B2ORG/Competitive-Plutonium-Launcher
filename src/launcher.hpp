@@ -10,6 +10,14 @@ namespace launcher
 		std::string vanilla_binary_name; // for compatibility mode
 	};
 
+	enum class launch_state
+	{
+		idle,
+		checking_for_updates,
+		launching,
+		running
+	};
+
 	class launcher
 	{
 	public:
@@ -22,6 +30,8 @@ namespace launcher
 	public:
 		bool online_ = false;
 		bool first_start_ = false;
+
+		launch_state state_ = launch_state::idle;
 		game* current_game_;
 	};
 

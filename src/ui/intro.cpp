@@ -4,8 +4,8 @@
 #include "title_bar.hpp"
 #include "resource.hpp"
 
-#include "utils/imgui/draw.hpp"
-#include "utils/imgui/video.hpp"
+#include <utils/imgui/draw.hpp>
+#include <utils/imgui/video.hpp>
 
 namespace intro
 {

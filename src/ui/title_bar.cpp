@@ -2,10 +2,9 @@
 
 #include "title_bar.hpp"
 #include "settings.hpp"
-#include "components/window.hpp"
-
 #include "resource.hpp"
 
+#include "components/window.hpp"
 #include <utils/imgui/draw.hpp>
 
 namespace title_bar

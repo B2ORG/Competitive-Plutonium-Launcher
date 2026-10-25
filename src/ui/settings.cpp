@@ -84,7 +84,10 @@ namespace settings
 			auto* compat_mode = new toggle_setting("Compatibility mode",
 				"Applies AMD Driver timeout fixes", &info.compatibility_mode);
 
-			return { game.slug, "GAME SETTINGS", { game_folder, compat_mode } };
+			auto* additional_args = new text_setting("Additional Args",
+				{}, &info.additional_args);
+
+			return { game.slug, "GAME SETTINGS", { game_folder, compat_mode, additional_args } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)
