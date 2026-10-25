@@ -120,6 +120,7 @@ namespace game_list
 			if (button.clicked)
 			{
 				launcher::get()->current_game_ = game;
+				config::info.last_game = game->slug;
 			}
 
 			draw_icon(game, button.min);
