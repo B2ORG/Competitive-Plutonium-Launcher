@@ -121,13 +121,19 @@ namespace launcher
 		set_game_selection(config::info.last_game);
 
 		// setup the window
-		const auto scr_width = GetSystemMetrics(SM_CXSCREEN);
-		const auto scr_height = GetSystemMetrics(SM_CYSCREEN);
-		const auto win_scale = 0.65f;
-		const auto win_width = static_cast<int>(scr_width * win_scale);
-		const auto win_height = static_cast<int>(scr_height * win_scale);
+		const auto scr_width = static_cast<float>(GetSystemMetrics(SM_CXSCREEN));
+		const auto scr_height = static_cast<float>(GetSystemMetrics(SM_CYSCREEN));
 
-		if (!window::create(L"Competitive Plutonium Launcher", win_width, win_height))
+		constexpr auto win_scale = 0.65f;
+		constexpr auto min_aspect = 4.0f / 3.0f;
+		constexpr auto max_aspect = 16.0f / 9.0f;
+		const auto aspect = std::clamp(scr_width / scr_height, min_aspect, max_aspect);
+
+		const auto win_width = std::min(scr_width * win_scale, scr_height * win_scale * aspect);
+		const auto win_height = win_width / aspect;
+
+		if (!window::create(L"Competitive Plutonium Launcher",
+			static_cast<int>(std::round(win_width)), static_cast<int>(std::round(win_height))))
 		{
 			return false;
 		}
