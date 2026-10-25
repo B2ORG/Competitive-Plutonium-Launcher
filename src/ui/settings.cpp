@@ -75,7 +75,7 @@ namespace settings
 
 		settings_page get_game_page(const launcher::game& game)
 		{
-			auto& info = config::get_game_settings(game.slug);
+			auto& info = config::get_game_settings(game.id);
 
 			auto* game_folder = new directory_setting("Game folder",
 				std::format("Where {} is located", game.vanilla_binary_name), &info.install_path);
@@ -84,10 +84,10 @@ namespace settings
 			auto* compat_mode = new toggle_setting("Compatibility mode",
 				"Applies AMD Driver timeout fixes", &info.compatibility_mode);
 
-			auto* additional_args = new text_setting("Additional Args",
+			auto* additional_args = new text_setting("Additional args",
 				{}, &info.additional_args);
 
-			return { game.slug, "GAME SETTINGS", { game_folder, compat_mode, additional_args } };
+			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)

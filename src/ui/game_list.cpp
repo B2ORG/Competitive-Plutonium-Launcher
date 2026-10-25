@@ -113,13 +113,13 @@ namespace game_list
 		auto supported_games = launcher::get()->get_supported_games();
 		for (const auto& game : supported_games)
 		{
-			const auto button = place_button(game->slug, y);
+			const auto button = place_button(game->id, y);
 			const auto selected = launcher::get()->current_game_ == game;
 
 			if (button.clicked)
 			{
 				launcher::get()->current_game_ = game;
-				config::info.last_game = game->slug;
+				config::info.last_game = game->id;
 			}
 
 			draw_icon(game, button.min);

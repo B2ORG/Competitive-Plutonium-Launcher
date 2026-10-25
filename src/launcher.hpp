@@ -4,7 +4,7 @@ namespace launcher
 {
 	struct game
 	{
-		std::string slug, name, binary_name;
+		std::string id, name, binary_name;
 		int icon_id;
 		ImU32 color;
 		std::string vanilla_binary_name; // for compatibility mode

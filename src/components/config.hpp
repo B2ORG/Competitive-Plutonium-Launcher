@@ -4,10 +4,10 @@ namespace config
 {
 	struct game_settings
 	{
-		std::string slug, install_path, additional_args;
+		std::string id, install_path, additional_args;
 		bool compatibility_mode = false;
 
-		JS_OBJ(slug, install_path, additional_args, compatibility_mode);
+		JS_OBJ(id, install_path, additional_args, compatibility_mode);
 	};
 
 	struct user_config
@@ -21,7 +21,7 @@ namespace config
 
 	extern user_config info;
 
-	game_settings& get_game_settings(const std::string& slug);
+	game_settings& get_game_settings(const std::string& id);
 
 	void save();
 	bool load();

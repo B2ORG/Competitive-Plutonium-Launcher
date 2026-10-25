@@ -33,5 +33,4 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
 - Ability to add the client as a Non-Steam game with a single click, launching it like this helps. (https://developer.valvesoftware.com/wiki/Add_Non-Steam_Game)
 - Add buttons for each game that link to it's Twitch category, with the text "Watch competitive players here!".
 - Show locally installed Plutonium version somewhere.
-- Additional launch arguments, such as the `-lgbtq` flag.
 - Ability to set custom Plutonium install path.

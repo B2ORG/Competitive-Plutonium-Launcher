@@ -75,14 +75,14 @@ namespace launcher
 			ImGui::PopStyleVar(2);
 		}
 
-		void set_game_selection(const std::string& slug)
+		void set_game_selection(const std::string& id)
 		{
 			for (const auto& game : supported_games)
 			{
-				if (game->slug == slug)
+				if (game->id == id)
 				{
 					get()->current_game_ = game;
-					break;
+					return;
 				}
 			}
 

@@ -88,7 +88,7 @@ namespace bootstrapper
 			updater::pluto::run();
 		}
 
-		const auto& game_info = config::get_game_settings(launcher::get()->current_game_->slug);
+		const auto& game_info = config::get_game_settings(launcher::get()->current_game_->id);
 		auto bootstrapper_renamed = false;
 
 		if (game_info.compatibility_mode)

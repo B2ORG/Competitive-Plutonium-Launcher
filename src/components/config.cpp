@@ -17,17 +17,17 @@ namespace config
 		}
 	}
 
-	game_settings& get_game_settings(const std::string& slug)
+	game_settings& get_game_settings(const std::string& id)
 	{
 		auto& entries = info.games;
 
-		const auto it = std::ranges::find(entries, slug, &game_settings::slug);
+		const auto it = std::ranges::find(entries, id, &game_settings::id);
 		if (it != entries.end())
 		{
 			return *it;
 		}
 
-		return entries.emplace_back(game_settings{ slug, {}, {}, false });
+		return entries.emplace_back(game_settings{ id, {}, {}, false });
 	}
 
 	void save()
