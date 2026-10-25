@@ -73,9 +73,9 @@ namespace settings
 			return { "settings", "SETTINGS", { username, cinematic } };
 		}
 
-		settings_page get_game_page(const games::game& game)
+		settings_page get_game_page(const launcher::game& game)
 		{
-			auto& info = config::get_game_info(game.slug);
+			auto& info = config::get_game_settings(game.slug);
 
 			auto* game_folder = new directory_setting("Game folder",
 				std::format("Where {} is located", game.vanilla_binary_name), &info.install_path);
@@ -333,7 +333,7 @@ namespace settings
 		opened_frame = ImGui::GetFrameCount();
 	}
 
-	void open_game_settings(const games::game& game)
+	void open_game_settings(const launcher::game& game)
 	{
 		save_config();
 		page = get_game_page(game);

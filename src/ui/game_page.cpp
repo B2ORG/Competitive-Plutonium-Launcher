@@ -10,8 +10,6 @@
 
 namespace game_page
 {
-	games::game* current_game = nullptr;
-
 	namespace
 	{
 		constexpr auto padding = 50.0f;
@@ -28,7 +26,7 @@ namespace game_page
 		void not_permanent_background(const ImVec2 origin, const ImVec2 size)
 		{
 			auto* draw_list = ImGui::GetWindowDrawList();
-			const auto color = ImGui::ColorConvertU32ToFloat4(current_game->color);
+			const auto color = ImGui::ColorConvertU32ToFloat4(launcher::get()->current_game_->color);
 
 			constexpr auto spacing = 25.0f;
 			constexpr auto dot_radius = 1.0f;
@@ -127,18 +125,13 @@ namespace game_page
 
 			if (button.clicked)
 			{
-				settings::open_game_settings(*current_game);
+				settings::open_game_settings(*launcher::get()->current_game_);
 			}
 		}
 
 		void draw_game_info(float name_y)
 		{
-			auto name = current_game->name; // hello me in the future, this is an intentional copy
-
-			std::ranges::transform(name, name.begin(), [](unsigned char c)
-			{
-				return std::toupper(c);
-			});
+			auto* game = launcher::get()->current_game_;
 
 			// developer
 			draw::text(fonts::font_type::regular, 20.0f,
@@ -146,17 +139,17 @@ namespace game_page
 
 			// game name
 			draw::text(fonts::font_type::regular, text_size,
-				{ x_pos, name_y }, IM_COL32_WHITE, name);
+				{ x_pos, name_y }, IM_COL32_WHITE, utils::string::to_upper(game->name));
 
 			// gametype
 			draw::text(fonts::font_type::bold, text_size,
-				{ x_pos, name_y + text_size }, current_game->color, "ZOMBIES");
+				{ x_pos, name_y + text_size }, game->color, "ZOMBIES");
 		}
 	}
 
 	void draw()
 	{
-		if (!current_game)
+		if (!launcher::get()->current_game_)
 		{
 			return;
 		}

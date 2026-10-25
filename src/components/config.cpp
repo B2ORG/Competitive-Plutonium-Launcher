@@ -31,17 +31,17 @@ namespace config
 		}
 	}
 
-	game_info& get_game_info(const std::string& slug)
+	game_settings& get_game_settings(const std::string& slug)
 	{
-		auto& entries = info.game_settings;
+		auto& entries = info.games;
 
-		const auto it = std::ranges::find(entries, slug, &game_info::slug);
+		const auto it = std::ranges::find(entries, slug, &game_settings::slug);
 		if (it != entries.end())
 		{
 			return *it;
 		}
 
-		return entries.emplace_back(game_info{ slug, {}, {}, false });
+		return entries.emplace_back(game_settings{ slug, {}, {}, false });
 	}
 
 	void save_defaults()
@@ -63,6 +63,7 @@ namespace config
 		if (!utils::io::file_exists(path))
 		{
 			save_defaults();
+			launcher::get()->first_start_ = true;
 			return true;
 		}
 

@@ -23,7 +23,7 @@ namespace bootstrapper
 		void rename_bin()
 		{
 			const auto path = get_bin_path() / ORIGINAL_NAME;
-			const auto new_path = get_bin_path() / game_page::current_game->vanilla_binary_name;
+			const auto new_path = get_bin_path() / launcher::get()->current_game_->vanilla_binary_name;
 
 			if (std::filesystem::exists(path))
 			{
@@ -32,16 +32,16 @@ namespace bootstrapper
 		}
 
 		void launch(const std::filesystem::path& bootstrapper_path,
-			const config::game_info& game_info)
+			const config::game_settings& game_info)
 		{
 			const auto working_dir = utils::plutonium::get_appdata_path();
 			const auto username = utils::string::convert(config::info.username);
 			const auto install_path = utils::string::convert(game_info.install_path);
-			const auto game_slug = utils::string::convert(game_page::current_game->pluto_id);
+			const auto binary_name = utils::string::convert(launcher::get()->current_game_->binary_name);
 
 			const auto launch_cmd =
 				L"\"" + bootstrapper_path.wstring() +
-				L"\" " + game_slug + L" \"" + install_path + L"\"" +
+				L"\" " + binary_name + L" \"" + install_path + L"\"" +
 				L" -lan +name \"" + username + L"\"";
 
 			// TODO: add additional args
@@ -70,9 +70,9 @@ namespace bootstrapper
 
 	void restore_name()
 	{
-		for (const auto& game : games::game_list)
+		for (const auto& game : launcher::get()->get_supported_games())
 		{
-			const auto path = get_bin_path() / game.vanilla_binary_name;
+			const auto path = get_bin_path() / game->vanilla_binary_name;
 
 			if (utils::io::file_exists(path))
 			{
@@ -85,13 +85,13 @@ namespace bootstrapper
 
 	void run()
 	{
-		if (utils::http::has_internet_connection())
+		if (launcher::get()->online_)
 		{
 			restore_name(); // updater will need to know the original name
 			updater::pluto::run();
 		}
 
-		const auto& game_info = config::get_game_info(game_page::current_game->slug);
+		const auto& game_info = config::get_game_settings(launcher::get()->current_game_->slug);
 		auto bootstrapper_renamed = false;
 
 		if (game_info.compatibility_mode)
@@ -102,7 +102,7 @@ namespace bootstrapper
 
 		const auto bin_dir = utils::plutonium::get_appdata_path() / "bin";
 		const auto bootstrapper_path = bin_dir / (bootstrapper_renamed
-			? game_page::current_game->vanilla_binary_name
+			? launcher::get()->current_game_->vanilla_binary_name
 			: "plutonium-bootstrapper-win32.exe");
 
 		launch(bootstrapper_path, game_info);

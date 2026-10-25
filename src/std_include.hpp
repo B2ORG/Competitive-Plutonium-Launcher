@@ -82,7 +82,8 @@
 // stuff we'll need
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
+#include <utils/string.hpp>
 #include <utils/json_struct.hpp>
 
-#include <components/games.hpp>
+#include <launcher.hpp>
 #include <components/config.hpp>

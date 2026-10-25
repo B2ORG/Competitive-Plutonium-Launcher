@@ -11,7 +11,6 @@
 namespace game_list
 {
 	const float sidebar_width = 75.0f;
-	size_t selected_game_id = 0;
 
 	namespace
 	{
@@ -38,25 +37,25 @@ namespace game_list
 				{ origin.x + sidebar_width, bottom }, title_bar::border_color);
 		}
 
-		draw::button::result place_button(const size_t index, const float y)
+		draw::button::result place_button(const std::string& id, const float y)
 		{
 			const auto origin = ImGui::GetWindowPos();
 			const auto x = origin.x + (sidebar_width - icon_size) * 0.5f;
 
-			ImGui::PushID(static_cast<int>(index));
+			ImGui::PushID(id.c_str());
 			const auto item = icon_button.place({ x, origin.y + y });
 			ImGui::PopID();
 
 			return item;
 		}
 
-		void draw_icon(const games::game& g, const ImVec2& min)
+		void draw_icon(const launcher::game* game, const ImVec2& min)
 		{
-			draw::image_rounded(images::get(g.icon_id, static_cast<int>(icon_size)),
+			draw::image_rounded(images::get(game->icon_id, static_cast<int>(icon_size)),
 				min, { icon_size, icon_size }, icon_rounding, IM_COL32_WHITE);
 		}
 
-		void draw_outline(const games::game& g, const ImVec2& min, const ImVec2& max,
+		void draw_outline(const launcher::game* game, const ImVec2& min, const ImVec2& max,
 			const bool hovered, const bool selected)
 		{
 			if (!hovered && !selected)
@@ -75,26 +74,25 @@ namespace game_list
 			};
 
 			const auto color = selected
-				? g.color
+				? game->color
 				: IM_COL32(255, 255, 255, 80);
 
 			draw::rect(outline_min, outline_max, color,
 				2.0f, icon_rounding + outline_gap);
 		}
 
-		void draw_tooltip(const games::game& g)
+		void draw_tooltip(const launcher::game* game)
 		{
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
-			ImGui::SetTooltip("%s", g.name.c_str());
+			ImGui::SetTooltip("%s", game->name.c_str());
 			ImGui::PopStyleVar();
 		}
 
 		void draw_separator(const float y)
 		{
 			const auto origin = ImGui::GetWindowPos();
-
-			constexpr auto width = 25.0f;
 			constexpr auto color = IM_COL32(255, 255, 255, 55);
+			constexpr auto width = 25.0f;
 
 			const auto line_y = std::floor(origin.y + y + icon_size
 				+ outline_gap + icon_spacing * 0.5f);
@@ -113,28 +111,26 @@ namespace game_list
 		constexpr auto padding = 16.0f;
 		auto y = title_bar::title_bar_height + padding;
 
-		for (size_t i = 0; i < games::game_list.size(); ++i)
+		auto supported_games = launcher::get()->get_supported_games();
+		for (const auto& game : supported_games)
 		{
-			auto& g = games::game_list[i];
-			const auto item = place_button(i, y);
-			const auto selected = selected_game_id == i;
+			const auto button = place_button(game->slug, y);
+			const auto selected = launcher::get()->current_game_ == game;
 
-			if (item.clicked)
+			if (button.clicked)
 			{
-				selected_game_id = i;
-				game_page::current_game = &g;
-				config::info.last_played_id = i;
+				launcher::get()->current_game_ = game;
 			}
 
-			draw_icon(g, item.min);
-			draw_outline(g, item.min, item.max, item.hovered, selected);
+			draw_icon(game, button.min);
+			draw_outline(game, button.min, button.max, button.hovered, selected);
 
-			if (item.hovered)
+			if (button.hovered)
 			{
-				draw_tooltip(g);
+				draw_tooltip(game);
 			}
 
-			if (i + 1 < games::game_list.size())
+			if (game != supported_games.back())
 			{
 				draw_separator(y);
 			}
