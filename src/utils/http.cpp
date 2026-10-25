@@ -22,6 +22,12 @@ namespace utils::http
 
 			return size * nmemb;
 		}
+
+		static int transfer_info_callback(void* userp, curl_off_t total, curl_off_t now, curl_off_t, curl_off_t)
+		{
+			const auto& progress = *static_cast<const progress_callback*>(userp);
+			return progress(static_cast<size_t>(now), static_cast<size_t>(total)) ? 0 : 1;
+		}
 	}
 
 	bool has_internet_connection()
@@ -48,7 +54,7 @@ namespace utils::http
 		return result == CURLE_OK && status_code >= 200 && status_code < 400;
 	}
 
-	std::string http_get(const std::string& url)
+	std::string http_get(const std::string& url, const progress_callback& progress)
 	{
 		CURL* curl = curl_easy_init();
 		if (!curl)
@@ -61,6 +67,15 @@ namespace utils::http
 		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
 		curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
 
+		curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+
+		if (progress)
+		{
+			curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, transfer_info_callback);
+			curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progress);
+		}
+
 		CURLcode res = curl_easy_perform(curl);
 		curl_easy_cleanup(curl);
 
@@ -72,9 +87,9 @@ namespace utils::http
 		return std::string(buffer.begin(), buffer.end());
 	}
 
-	void download_file(const std::string& url, const std::filesystem::path& dest)
+	void download_file(const std::string& url, const std::filesystem::path& dest, const progress_callback& progress)
 	{
-		std::string body = http_get(url);
+		std::string body = http_get(url, progress);
 		std::filesystem::create_directories(dest.parent_path());
 
 		std::ofstream out(dest, std::ios::binary);

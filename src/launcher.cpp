@@ -11,6 +11,7 @@
 #include "ui/game_list.hpp"
 #include "ui/game_page.hpp"
 #include "ui/settings.hpp"
+#include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
 
@@ -68,6 +69,7 @@ namespace launcher
 					ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
 					game_page::draw();
 					settings::draw();
+					overlay::draw();
 				}
 			}
 
@@ -103,7 +105,10 @@ namespace launcher
 #ifndef DEBUG
 		if (get()->online_)
 		{
-			updater::self::run();
+			overlay::run_task("UPDATING LAUNCHER", [](const overlay::progress& progress)
+			{
+				updater::self::run(progress);
+			});
 		}
 #endif
 

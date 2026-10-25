@@ -25,17 +25,19 @@ namespace updater
 		std::string url, released_at;
 	};
 
+	using progress_callback = std::function<bool(const std::string& status, float fraction)>;
+
 	namespace pluto
 	{
 		bool should_ignore(const std::string& name);
 		pluto_cdn_info parse_cdn_info(const std::string& data);
-		void run();
+		void run(const progress_callback& progress = {});
 	}
 
 	namespace self
 	{
-		void update_self(const self_cdn_info* info, utils::nt::library& self);
+		void update_self(const self_cdn_info* info, utils::nt::library& self, const progress_callback& progress = {});
 		self_cdn_info* parse_cdn_info(const std::string& data);
-		void run();
+		void run(const progress_callback& progress = {});
 	}
 }

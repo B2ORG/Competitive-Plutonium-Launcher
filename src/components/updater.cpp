@@ -14,6 +14,28 @@
 
 namespace updater
 {
+	namespace
+	{
+		bool report(const progress_callback& progress, const std::string& status, const float fraction)
+		{
+			return !progress || progress(status, fraction);
+		}
+
+		utils::http::progress_callback unknown_length(const progress_callback& progress, const std::string& status)
+		{
+			return [&progress, status](size_t, size_t)
+			{
+				return report(progress, status, -1.0f);
+			};
+		}
+
+		std::filesystem::path with_suffix(std::filesystem::path path, const char* suffix)
+		{
+			path += suffix;
+			return path;
+		}
+	}
+
 	namespace pluto
 	{
 		bool should_ignore(const std::string& name)
@@ -67,67 +89,118 @@ namespace updater
 			return info;
 		}
 
-		void run()
+		void run(const progress_callback& progress)
 		{
 			const auto base_path = utils::plutonium::get_appdata_path();
-			const auto remote_json = utils::http::http_get(PLUTO_UPDATER_URL);
+
+			const auto remote_json = utils::http::http_get(PLUTO_UPDATER_URL,
+				unknown_length(progress, "Checking for updates..."));
 			const auto remote_info = pluto::parse_cdn_info(remote_json);
 
 			printf("Searching \"%ws\" for updates...\n", base_path.c_str());
 
-			auto has_updated = false;
+			// hashing every file takes a moment, so this part has its own progress
+			std::vector<const file_info*> outdated;
+			const auto total = static_cast<float>(remote_info.files.size());
 
-			for (const auto& file : remote_info.files)
+			for (size_t i = 0; i < remote_info.files.size(); ++i)
 			{
+				const auto& file = remote_info.files[i];
+
 				if (pluto::should_ignore(file.name))
 				{
 					continue;
 				}
 
-				auto local_path = base_path / file.name;
-				bool outdated = !utils::http::verify_file(local_path, file.hash);
-
-				// if the file is outdated
-				if (!std::filesystem::exists(local_path) || outdated)
+				if (!report(progress, std::format("Verifying {}", file.name), static_cast<float>(i) / total))
 				{
-					has_updated = true;
-					printf("Updating \"%s\"\n", file.name.c_str());
-					utils::http::download_file(remote_info.base_url + file.hash, local_path);
+					return;
+				}
+
+				if (!utils::http::verify_file(base_path / file.name, file.hash))
+				{
+					outdated.push_back(&file);
 				}
 			}
 
-			printf(has_updated ? "Plutonium update finished...\n" : "No updates found...\n");
+			for (size_t i = 0; i < outdated.size(); ++i)
+			{
+				const auto& file = *outdated[i];
+				const auto status = std::format("Updating {} ({}/{})", file.name, i + 1, outdated.size());
+
+				printf("Updating \"%s\"\n", file.name.c_str());
+
+				// the bar covers all the files, each one fills its own share of it
+				const auto file_progress = [&](const size_t now, const size_t size)
+				{
+					const auto part = size ? static_cast<float>(now) / static_cast<float>(size) : 0.0f;
+					return report(progress, status, (static_cast<float>(i) + part) / static_cast<float>(outdated.size()));
+				};
+
+				if (!report(progress, status, static_cast<float>(i) / static_cast<float>(outdated.size())))
+				{
+					return;
+				}
+
+				utils::http::download_file(remote_info.base_url + file.hash, base_path / file.name, file_progress);
+			}
+
+			printf(outdated.empty() ? "No updates found...\n" : "Plutonium update finished...\n");
 		}
 	}
 
 	namespace self
 	{
-		void update_self(const self_cdn_info* info, utils::nt::library& self)
+		void update_self(const self_cdn_info* info, utils::nt::library& self, const progress_callback& progress)
 		{
-			// rename self
-			const auto old_path = self.get_path();
-			utils::io::move_file(self.get_path(), self.get_path().generic_string() + ".old");
+			const auto path = self.get_path();
+			const auto old_path = with_suffix(path, ".old");
+			const auto new_path = with_suffix(path, ".new");
 
-			// dl the file
+			const auto discard_download = [&]
+			{
+				if (utils::io::file_exists(new_path))
+				{
+					utils::io::remove_file(new_path);
+				}
+			};
+
 			try
 			{
-				utils::http::download_file(info->url, old_path);
+				const auto status = std::string{ "Downloading launcher update" };
+
+				utils::http::download_file(info->url, new_path, [&](const size_t now, const size_t size)
+				{
+					return report(progress, status, size ? static_cast<float>(now) / static_cast<float>(size) : -1.0f);
+				});
 			}
 			catch (...)
 			{
-				utils::io::remove_file(old_path); // clear that out
-				utils::io::move_file(self.get_path().generic_string() + ".old", old_path);
+				discard_download();
 				printf("Could not update the launcher...\n");
 				return;
 			}
 
 			// safety checks
-			if (utils::io::file_size(old_path) != info->size
-				|| !utils::http::verify_file(old_path, info->sha1))
+			if (!report(progress, "Verifying launcher update", -1.0f)
+				|| utils::io::file_size(new_path) != info->size
+				|| !utils::http::verify_file(new_path, info->sha1))
 			{
 				printf("erm...\n");
-				utils::io::remove_file(old_path); // clear that out
-				utils::io::move_file(self.get_path().generic_string() + ".old", old_path);
+				discard_download();
+				return;
+			}
+
+			report(progress, "Installing launcher update", -1.0f);
+
+			// a running exe can be renamed but not overwritten
+			utils::io::move_file(path, old_path);
+			utils::io::move_file(new_path, path);
+
+			if (!utils::io::file_exists(path))
+			{
+				utils::io::move_file(old_path, path);
+				printf("Could not install the launcher update...\n");
 				return;
 			}
 
@@ -171,19 +244,29 @@ namespace updater
 			return new self_cdn_info{ version, hash, size, url, released_at };
 		}
 
-		void run()
+		void run(const progress_callback& progress)
 		{
 			utils::nt::library self{};
 
-			// remove .old binary, its outdated
-			const auto old_file = self.get_path().generic_string() + ".old";
-			if (utils::io::file_exists(old_file))
+			// remove leftovers from a previous update
+			for (const auto* suffix : { ".old", ".new" })
 			{
-				utils::io::remove_file(old_file);
+				const auto leftover = with_suffix(self.get_path(), suffix);
+				if (utils::io::file_exists(leftover))
+				{
+					utils::io::remove_file(leftover);
+				}
 			}
 
-			const auto remote_json = utils::http::http_get(B2_UPDATER_URL);
-			const auto* cdn_info = parse_cdn_info(remote_json);
+			if (!utils::http::has_internet_connection())
+			{
+				printf("No internet connection, skipping the launcher update check...\n");
+				return;
+			}
+
+			const auto remote_json = utils::http::http_get(B2_UPDATER_URL,
+				unknown_length(progress, "Checking for launcher updates..."));
+			const std::unique_ptr<const self_cdn_info> cdn_info(parse_cdn_info(remote_json));
 
 			if (!cdn_info)
 			{
@@ -194,7 +277,7 @@ namespace updater
 			const auto hash_matches = utils::http::verify_file(self.get_path(), cdn_info->sha1);
 			if (!hash_matches)
 			{
-				update_self(cdn_info, self);
+				update_self(cdn_info.get(), self, progress);
 			}
 		}
 	}

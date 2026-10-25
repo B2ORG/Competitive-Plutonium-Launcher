@@ -4,6 +4,7 @@
 #include "updater.hpp"
 
 #include "ui/game_page.hpp"
+#include "ui/overlay.hpp"
 
 #include <utils/plutonium.hpp>
 #include <utils/string.hpp>
@@ -20,10 +21,10 @@ namespace bootstrapper
 			return utils::plutonium::get_appdata_path() / "bin";
 		}
 
-		void rename_bin()
+		void rename_bin(const std::string& new_name)
 		{
 			const auto path = get_bin_path() / ORIGINAL_NAME;
-			const auto new_path = get_bin_path() / launcher::get()->current_game_->vanilla_binary_name;
+			const auto new_path = get_bin_path() / new_name;
 
 			if (std::filesystem::exists(path))
 			{
@@ -31,15 +32,13 @@ namespace bootstrapper
 			}
 		}
 
-		void launch(const std::filesystem::path& bootstrapper_path,
-			const config::game_settings& settings)
+		bool launch(const std::filesystem::path& bootstrapper_path, const config::game_settings& settings,
+			const std::string& binary_name, const std::string& username)
 		{
 			const auto working_dir = utils::plutonium::get_appdata_path();
 			const auto working_dir_str = working_dir.generic_string();
 
 			const auto& install_path = settings.install_path;
-			const auto& binary_name = launcher::get()->current_game_->binary_name;
-			const auto& username = config::info.username;
 
 			auto launch_cmd = std::format(
 				"\"{}\" {} \"{}\" -lan +name \"{}\" {}",
@@ -56,12 +55,18 @@ namespace bootstrapper
 			PROCESS_INFORMATION pi{};
 			si.cb = sizeof(si);
 
-			CreateProcessA(nullptr, launch_cmd.data(), nullptr, nullptr, false, NULL, nullptr,
+			if (!CreateProcessA(nullptr, launch_cmd.data(), nullptr, nullptr, false, NULL, nullptr,
 				working_dir_str.c_str(),
-				&si, &pi);
+				&si, &pi))
+			{
+				printf("Failed to start the game (error %lu)\n", GetLastError());
+				return false;
+			}
 
 			CloseHandle(pi.hProcess);
 			CloseHandle(pi.hThread);
+
+			return true;
 		}
 	}
 
@@ -82,26 +87,71 @@ namespace bootstrapper
 
 	void run()
 	{
-		if (launcher::get()->online_)
+		const auto game = launcher::get()->current_game_;
+		if (!game)
 		{
-			restore_name(); // updater will need to know the original name
-			updater::pluto::run();
+			return;
 		}
 
-		const auto& game_info = config::get_game_settings(launcher::get()->current_game_->id);
-		auto bootstrapper_renamed = false;
+		// all intentional copies
+		const auto name = game->name;
+		const auto color = game->color;
+		const auto binary_name = game->binary_name;
+		const auto vanilla_binary_name = game->vanilla_binary_name;
+		const auto settings = config::get_game_settings(game->id);
+		const auto username = config::info.username;
+		const auto online = launcher::get()->online_;
 
-		if (game_info.compatibility_mode)
+		overlay::run_task(std::format("LAUNCHING {}", utils::string::to_upper(name)), [=](const overlay::progress& progress)
 		{
-			rename_bin();
-			bootstrapper_renamed = true;
-		}
+			try
+			{
+				if (online)
+				{
+					restore_name(); // updater will need to know the original name
+					updater::pluto::run(progress);
 
-		const auto bin_dir = utils::plutonium::get_appdata_path() / "bin";
-		const auto bootstrapper_path = bin_dir / (bootstrapper_renamed
-			? launcher::get()->current_game_->vanilla_binary_name
-			: "plutonium-bootstrapper-win32.exe");
+					// the launcher is closing
+					if (progress.cancelled())
+					{
+						return;
+					}
+				}
 
-		launch(bootstrapper_path, game_info);
+				progress(std::format("Starting {}...", name), -1.0f);
+
+				if (settings.compatibility_mode)
+				{
+					rename_bin(vanilla_binary_name);
+				}
+
+				const auto bin_dir = get_bin_path();
+				const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
+					? vanilla_binary_name
+					: ORIGINAL_NAME);
+
+				if (!launch(bootstrapper_path, settings, binary_name, username))
+				{
+					progress("Could not start the game", 0.0f);
+					progress.wait(10.0f);
+					return;
+				}
+
+				progress.wait(3.0f); // linger after launch
+			}
+			catch (const std::exception& e)
+			{
+				if (progress.cancelled())
+				{
+					return;
+				}
+
+				printf("Launch failed: %s\n", e.what());
+
+				progress(std::format("Launch failed: {}", e.what()), 0.0f);
+				progress.wait(10.0f);
+			}
+		},
+		{ .accent = color });
 	}
 }
