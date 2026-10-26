@@ -5,7 +5,9 @@
 #include "resource.hpp"
 
 #include "components/window.hpp"
+
 #include <utils/imgui/draw.hpp>
+#include <version.hpp>
 
 namespace title_bar
 {
@@ -62,7 +64,7 @@ namespace title_bar
 
 			// indicator so casuals do not get confused
 			draw::text_centered_y(fonts::font_type::bold, 16.0f,
-				x, mid_y, icon_color, "COMPETITIVE");
+				x, mid_y, icon_color, "COMPETITIVE (" GIT_REVISION_STR ")");
 		}
 
 		void draw_top_buttons(float win_width)

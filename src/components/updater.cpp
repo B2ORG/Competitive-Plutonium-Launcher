@@ -49,6 +49,12 @@ namespace updater
 				return true;
 			}
 
+			// old launcher files
+			if (name.starts_with("launcher/"))
+			{
+				return true;
+			}
+
 			return false;
 		}
 

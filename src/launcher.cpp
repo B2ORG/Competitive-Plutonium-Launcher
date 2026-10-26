@@ -5,6 +5,7 @@
 
 #include "components/updater.hpp"
 #include "components/window.hpp"
+#include "components/tools.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
@@ -14,23 +15,28 @@
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
+#include <utils/plutonium.hpp>
 
 namespace launcher
 {
-	static std::vector<game*> supported_games{
-		new game{
+	static std::vector<game*> supported_games
+	{
+		new game
+		{
 			"t4", "World at War", "t4sp",
 			IDR_WAW_ICON,
 			IM_COL32(146, 196, 252, 255), // smurfs
 			"CoDWaW.exe"
 		},
-		new game{
+		new game
+		{
 			"t5", "Black Ops", "t5sp",
 			IDR_BO1_ICON,
 			IM_COL32(59, 130, 246, 255), // doc hudson
 			"BlackOps.exe"
 		},
-		new game{
+		new game
+		{
 			"t6", "Black Ops II", "t6zm",
 			IDR_BO2_ICON,
 			IM_COL32(249, 115, 22, 255), // garfield
@@ -119,6 +125,10 @@ namespace launcher
 
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
+
+		// copy over the player's configs
+		// TODO: remove this after a bit of time
+		tools::migrate_files();
 
 		// setup the window
 		const auto scr_width = static_cast<float>(GetSystemMetrics(SM_CXSCREEN));
