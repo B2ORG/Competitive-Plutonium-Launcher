@@ -26,21 +26,24 @@ namespace launcher
 			"t4", "World at War", "t4sp",
 			IDR_WAW_ICON,
 			IM_COL32(146, 196, 252, 255), // smurfs
-			"CoDWaW.exe"
+			"CoDWaW.exe",
+			"Call of Duty World at War"
 		},
 		new game
 		{
 			"t5", "Black Ops", "t5sp",
 			IDR_BO1_ICON,
 			IM_COL32(59, 130, 246, 255), // doc hudson
-			"BlackOps.exe"
+			"BlackOps.exe",
+			"Call of Duty Black Ops"
 		},
 		new game
 		{
 			"t6", "Black Ops II", "t6zm",
 			IDR_BO2_ICON,
 			IM_COL32(249, 115, 22, 255), // garfield
-			"t6zm.exe"
+			"t6zm.exe",
+			"Call of Duty Black Ops II"
 		},
 	};
 

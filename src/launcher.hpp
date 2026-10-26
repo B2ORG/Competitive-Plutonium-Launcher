@@ -8,6 +8,7 @@ namespace launcher
 		int icon_id;
 		ImU32 color;
 		std::string vanilla_binary_name; // for compatibility mode
+		std::string steam_folder_name;
 	};
 
 	enum class launch_state
