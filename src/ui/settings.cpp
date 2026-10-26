@@ -5,6 +5,7 @@
 #include "components/window.hpp"
 
 #include <utils/dialog.hpp>
+#include <utils/plutonium.hpp>
 #include <utils/imgui/draw.hpp>
 
 namespace settings
@@ -26,6 +27,28 @@ namespace settings
 		bool change_made = false;
 		int opened_frame = 0;
 		settings_page page;
+
+		bool draw_button(const char* id, const ImVec2 pos, const float width, const std::string& label)
+		{
+			draw::button action_button(id, { width, control_height });
+			const auto item = action_button.place(pos);
+
+			draw::rect_filled(item.min, item.max,
+				item.hovered ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 35), control_rounding);
+
+			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
+			draw::text_centered_y(fonts::font_type::bold, 15.0f,
+				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
+				(item.min.y + item.max.y) * 0.5f, IM_COL32_WHITE, label);
+
+			return item.clicked;
+		}
+
+		void open_appdata_folder()
+		{
+			const auto path = utils::plutonium::get_appdata_path();
+			ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+		}
 
 		std::string safe_draw_path(std::string& text, const float size, const float max_width)
 		{
@@ -70,7 +93,10 @@ namespace settings
 			auto* cinematic = new toggle_setting("Startup cinematic",
 				"Play the Plutonium intro on start", &config::info.show_startup_cinematic);
 
-			return { "settings", "SETTINGS", { username, cinematic } };
+			auto* appdata = new button_setting("Plutonium Install Folder",
+				{}, "OPEN", open_appdata_folder);
+
+			return { "settings", "SETTINGS", { username, cinematic, appdata } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
@@ -306,18 +332,7 @@ namespace settings
 			empty ? IM_COL32(150, 150, 150, 255) : IM_COL32_WHITE, shown);
 
 		// browse button
-		draw::button browse_button("##browse", { browse_width, control_height });
-		const auto item = browse_button.place({ field_max.x + gap, pos.y });
-
-		draw::rect_filled(item.min, item.max, item.hovered ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 35),
-			control_rounding);
-
-		const auto label = draw::text_size(fonts::font_type::bold, 15.0f, "BROWSE");
-		draw::text_centered_y(fonts::font_type::bold, 15.0f,
-			std::floor((item.min.x + item.max.x - label.x) * 0.5f),
-			(item.min.y + item.max.y) * 0.5f, IM_COL32_WHITE, "BROWSE");
-
-		if (item.clicked)
+		if (draw_button("##browse", { field_max.x + gap, pos.y }, browse_width, "BROWSE"))
 		{
 			const auto folder = utils::dialog::pick_folder(window::window_handle, L"Select game folder", *this->var_);
 			if (folder)
@@ -325,6 +340,17 @@ namespace settings
 				*this->var_ = *folder;
 				change_made = true;
 			}
+		}
+	}
+
+	void button_setting::draw(const ImVec2 pos)
+	{
+		constexpr auto button_width = 110.0f;
+
+		if (draw_button("##button", { pos.x + control_width - button_width, pos.y }, button_width, this->text_)
+			&& this->on_click_)
+		{
+			this->on_click_();
 		}
 	}
 

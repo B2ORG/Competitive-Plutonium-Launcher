@@ -29,6 +29,7 @@
 #include <unordered_set>
 #include <atomic>
 #include <ShlObj.h>
+#include <shellapi.h>
 
 // video loading
 #include <mfapi.h>

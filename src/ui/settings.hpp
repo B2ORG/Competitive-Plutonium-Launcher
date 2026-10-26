@@ -61,6 +61,22 @@ namespace settings
 		std::string* var_;
 	};
 
+	class button_setting : public setting
+	{
+	public:
+		button_setting(const std::string name, const std::string description,
+			const std::string text, std::function<void()> on_click)
+			: setting(name, description), text_(text), on_click_(on_click)
+		{
+		}
+
+		void draw(ImVec2 pos) override;
+
+	private:
+		std::string text_;
+		std::function<void()> on_click_;
+	};
+
 	struct settings_page
 	{
 		std::string id, title;
