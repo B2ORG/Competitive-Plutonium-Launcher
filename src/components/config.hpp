@@ -15,8 +15,9 @@ namespace config
 		std::string username = "Unknown Soldier", last_game;
 		std::vector<game_settings> games;
 		bool show_startup_cinematic = true;
+		bool migrated_pluto_files = false;
 
-		JS_OBJ(username, last_game, games, show_startup_cinematic);
+		JS_OBJ(username, last_game, games, show_startup_cinematic, migrated_pluto_files);
 	};
 
 	extern user_config info;

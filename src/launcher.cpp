@@ -128,7 +128,11 @@ namespace launcher
 
 		// copy over the player's configs
 		// TODO: remove this after a bit of time
-		tools::migrate_files();
+		if (!config::info.migrated_pluto_files)
+		{
+			tools::migrate_files();
+			config::info.migrated_pluto_files = true;
+		}
 
 		// setup the window
 		const auto scr_width = static_cast<float>(GetSystemMetrics(SM_CXSCREEN));
