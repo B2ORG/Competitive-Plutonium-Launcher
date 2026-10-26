@@ -108,6 +108,8 @@ namespace bootstrapper
 			}
 		}
 
+		config::load();
+
 		// all intentional copies
 		const auto name = game->name;
 		const auto color = game->color;
@@ -115,6 +117,7 @@ namespace bootstrapper
 		const auto vanilla_binary_name = game->vanilla_binary_name;
 		const auto username = config::info.username;
 		const auto online = launcher::get()->online_;
+		const auto settings = config::get_game_settings(game->id);
 
 		overlay::run_task(std::format("LAUNCHING {}", utils::string::to_upper(name)), [=](const overlay::progress& progress)
 		{
@@ -134,17 +137,17 @@ namespace bootstrapper
 
 				progress(std::format("Starting {}...", name), -1.0f);
 
-				if (game_settings.compatibility_mode)
+				if (settings.compatibility_mode)
 				{
 					rename_bin(vanilla_binary_name);
 				}
 
 				const auto bin_dir = get_bin_path();
-				const auto bootstrapper_path = bin_dir / (game_settings.compatibility_mode
+				const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
 					? vanilla_binary_name
 					: ORIGINAL_NAME);
 
-				if (!launch(bootstrapper_path, game_settings, binary_name, username))
+				if (!launch(bootstrapper_path, settings, binary_name, username))
 				{
 					progress("Could not start the game", 0.0f);
 					progress.wait(10.0f);
