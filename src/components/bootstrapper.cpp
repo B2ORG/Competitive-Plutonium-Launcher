@@ -94,21 +94,26 @@ namespace bootstrapper
 			return;
 		}
 
-		// attempt to get a steam folder
+		// attempt to get steam folder
 		auto& game_settings = config::get_game_settings(game->id);
+
 		if (game_settings.install_path.empty())
 		{
-			const auto steam_path = utils::steam::get_steamapps_common() / game->steam_folder_name;
-			printf("Steam folder: %s\n", steam_path.generic_string().c_str());
-
-			if (utils::io::directory_exists(steam_path))
+			for (const auto& library : utils::steam::get_library_paths())
 			{
-				game_settings.install_path = steam_path.generic_string();
-				config::save();
+				const auto steam_path =
+					library / "steamapps" / "common" / game->steam_folder_name;
+
+				printf("Steam folder: %s\n", steam_path.generic_string().c_str());
+
+				if (utils::io::directory_exists(steam_path))
+				{
+					game_settings.install_path = steam_path.generic_string();
+					config::save();
+					break;
+				}
 			}
 		}
-
-		config::load();
 
 		// all intentional copies
 		const auto name = game->name;
