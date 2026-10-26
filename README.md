@@ -8,7 +8,6 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
 2. Use this to run the game from now on.
 
 ## Planned Features
-- Button to open Plutonium install folder.
 - Automatically search for a Steam install folder upon launch if their game folder is unset.
 - Ability to set custom Plutonium install path.
 - Prompt the user to set/edit their in-game name on first start.
