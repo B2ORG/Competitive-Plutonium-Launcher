@@ -42,11 +42,12 @@ namespace bootstrapper
 			const auto& install_path = settings.install_path;
 
 			auto launch_cmd = std::format(
-				"\"{}\" {} \"{}\" -lan +name \"{}\" {}",
+				"\"{}\" {} \"{}\" -lan +name \"{}\" {} {}",
 				bootstrapper_path.generic_string(),
 				binary_name,
 				install_path,
 				username,
+				"+set cg_flashScriptHashes 1 +set cg_drawIdentifier 1",
 				settings.additional_args
 			);
 
