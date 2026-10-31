@@ -1,6 +1,6 @@
 #pragma once
 
-namespace tools
+namespace migrator
 {
 	struct search
 	{
@@ -8,5 +8,5 @@ namespace tools
 		std::string name;
 	};
 
-	void migrate_files();
+	void run();
 }

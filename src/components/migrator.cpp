@@ -1,10 +1,10 @@
 #include <std_include.hpp>
 
-#include "tools.hpp"
+#include "migrator.hpp"
 
 #include <utils/plutonium.hpp>
 
-namespace tools
+namespace migrator
 {
 	namespace
 	{
@@ -21,7 +21,6 @@ namespace tools
 			"storage\\t6\\players",
 			"storage\\t6\\images",
 			"storage\\t6\\mods",
-			"storage\\t6\\raw",
 
 			"plugins",
 		};
@@ -57,7 +56,7 @@ namespace tools
 		}
 	}
 
-	void migrate_files()
+	void run()
 	{
 		const auto new_appdata = utils::plutonium::get_appdata_path();
 		const auto old_appdata = utils::plutonium::get_appdata_path(true);

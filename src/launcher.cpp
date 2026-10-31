@@ -5,7 +5,7 @@
 
 #include "components/updater.hpp"
 #include "components/window.hpp"
-#include "components/tools.hpp"
+#include "components/migrator.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
@@ -133,7 +133,7 @@ namespace launcher
 		// TODO: remove this after a bit of time
 		if (!config::info.migrated_pluto_files)
 		{
-			tools::migrate_files();
+			migrator::run();
 			config::info.migrated_pluto_files = true;
 		}
 
