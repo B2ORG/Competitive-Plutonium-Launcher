@@ -1,0 +1,179 @@
+#include <std_include.hpp>
+
+#include "launcher.hpp"
+#include "resource.hpp"
+
+#include "components/updater.hpp"
+#include "components/window.hpp"
+#include "components/migrator.hpp"
+
+#include "ui/intro.hpp"
+#include "ui/title_bar.hpp"
+#include "ui/game_list.hpp"
+#include "ui/game_page.hpp"
+#include "ui/settings.hpp"
+#include "ui/overlay.hpp"
+
+#include <utils/http.hpp>
+#include <utils/plutonium.hpp>
+
+namespace launcher
+{
+	static std::vector<game*> supported_games
+	{
+		new game
+		{
+			"t4", "World at War", "t4sp",
+			IDR_WAW_ICON,
+			IM_COL32(146, 196, 252, 255), // smurfs
+			"CoDWaW.exe",
+			"Call of Duty World at War"
+		},
+		new game
+		{
+			"t5", "Black Ops", "t5sp",
+			IDR_BO1_ICON,
+			IM_COL32(59, 130, 246, 255), // doc hudson
+			"BlackOps.exe",
+			"Call of Duty Black Ops"
+		},
+		new game
+		{
+			"t6", "Black Ops II", "t6zm",
+			IDR_BO2_ICON,
+			IM_COL32(249, 115, 22, 255), // garfield
+			"t6zm.exe",
+			"Call of Duty Black Ops II"
+		},
+	};
+
+	namespace
+	{
+		void draw()
+		{
+			const auto& io = ImGui::GetIO();
+
+			ImGui::SetNextWindowPos({ 0, 0 });
+			ImGui::SetNextWindowSize(io.DisplaySize);
+
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0, 0 });
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+
+			constexpr auto flags =
+				ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+				ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoBringToFrontOnFocus |
+				ImGuiWindowFlags_NoSavedSettings;
+
+			if (ImGui::Begin("##root", nullptr, flags))
+			{
+				title_bar::draw();
+
+				if (intro::playing())
+				{
+					intro::draw();
+				}
+				else
+				{
+					game_list::draw();
+					ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
+					game_page::draw();
+					settings::draw();
+					overlay::draw();
+				}
+			}
+
+			ImGui::End();
+			ImGui::PopStyleVar(2);
+		}
+
+		void set_game_selection(const std::string& id)
+		{
+			for (const auto& game : supported_games)
+			{
+				if (game->id == id)
+				{
+					get()->current_game_ = game;
+					return;
+				}
+			}
+
+			// default to the first game
+			get()->current_game_ = supported_games.at(0);
+		}
+	}
+
+	std::vector<game*> launcher::get_supported_games()
+	{
+		return supported_games;
+	}
+
+	bool launcher::on_startup() const
+	{
+		get()->online_ = utils::http::has_internet_connection();
+
+#ifndef DEBUG
+		if (get()->online_)
+		{
+			overlay::run_task("UPDATING LAUNCHER", [](const overlay::progress& progress)
+			{
+				updater::self::run(progress);
+			});
+		}
+#endif
+
+		if (!config::load())
+		{
+			config::save();
+		}
+
+		// set last game played (technically selected) from the config
+		set_game_selection(config::info.last_game);
+
+		// copy over the player's configs
+		// TODO: remove this after a bit of time
+		if (!config::info.migrated_pluto_files)
+		{
+			migrator::run();
+			config::info.migrated_pluto_files = true;
+		}
+
+		// setup the window
+		const auto scr_width = static_cast<float>(GetSystemMetrics(SM_CXSCREEN));
+		const auto scr_height = static_cast<float>(GetSystemMetrics(SM_CYSCREEN));
+
+		constexpr auto win_scale = 0.65f;
+		constexpr auto min_aspect = 4.0f / 3.0f;
+		constexpr auto max_aspect = 16.0f / 9.0f;
+		const auto aspect = std::clamp(scr_width / scr_height, min_aspect, max_aspect);
+
+		const auto win_width = std::min(scr_width * win_scale, scr_height * win_scale * aspect);
+		const auto win_height = win_width / aspect;
+
+		if (!window::create(L"Competitive Plutonium Launcher",
+			static_cast<int>(std::round(win_width)), static_cast<int>(std::round(win_height))))
+		{
+			return false;
+		}
+
+		if (this->first_start_ || config::info.show_startup_cinematic)
+		{
+			intro::start();
+		}
+
+		window::run(draw);
+		return true;
+	}
+
+	void launcher::on_shutdown()
+	{
+		config::save();
+		intro::shutdown();
+		window::destroy();
+	}
+
+	launcher* get()
+	{
+		static launcher instance;
+		return &instance;
+	}
+}

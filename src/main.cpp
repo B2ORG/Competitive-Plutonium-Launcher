@@ -1,29 +1,22 @@
 #include <std_include.hpp>
 
-#include "components/pluto_updater.hpp"
-#include "components/bootstrapper.hpp"
+#include "launcher.hpp"
 
 int main()
 {
-	// don't error out when the updater fails
-	try
+	auto* l = launcher::get();
+
+	if (!l->on_startup())
 	{
-		components::pluto_updater::run();
-	}
-	catch (const std::exception& e)
-	{
-		printf("Failed to check for Plutonium updates: %s\n", e.what());
+		return -1;
 	}
 
-	try
-	{
-		components::bootstrapper::rename();
-		components::bootstrapper::run();
-	}
-	catch (const std::exception& e)
-	{
-		MessageBoxA(NULL, e.what(), "Error", MB_OK | MB_ICONERROR);
-	}
+	l->on_shutdown();
 
 	return 0;
+}
+
+int __stdcall WinMain(HINSTANCE, HINSTANCE, PSTR, int)
+{
+	return main();
 }

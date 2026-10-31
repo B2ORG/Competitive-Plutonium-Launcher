@@ -1,8 +1,7 @@
 #pragma once
 
-namespace components::bootstrapper
+namespace bootstrapper
 {
 	void restore_name();
-	void rename();
 	void run();
 }

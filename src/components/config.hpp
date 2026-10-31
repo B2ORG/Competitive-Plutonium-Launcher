@@ -1,13 +1,29 @@
 #pragma once
 
-namespace components::config
+namespace config
 {
-	struct runner_info
+	struct game_settings
 	{
-		std::string username;
-		std::filesystem::path game_folder;
-		std::vector<std::string> extra_args;
+		std::string id, install_path, additional_args;
+		bool compatibility_mode = false;
+
+		JS_OBJ(id, install_path, additional_args, compatibility_mode);
 	};
 
-	runner_info read_config(const std::filesystem::path& config_path);
+	struct user_config
+	{
+		std::string username = "Unknown Soldier", last_game;
+		std::vector<game_settings> games;
+		bool show_startup_cinematic = true;
+		bool migrated_pluto_files = false;
+
+		JS_OBJ(username, last_game, games, show_startup_cinematic, migrated_pluto_files);
+	};
+
+	extern user_config info;
+
+	game_settings& get_game_settings(const std::string& id);
+
+	void save();
+	bool load();
 }

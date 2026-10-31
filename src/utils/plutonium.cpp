@@ -4,25 +4,33 @@
 
 namespace utils::plutonium
 {
-	std::filesystem::path get_appdata_path()
+	namespace
 	{
-		static const auto appdata_path = []
+		std::filesystem::path get_local_appdata()
 		{
-			PWSTR path;
-			if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
+			static const auto appdata_path = []
 			{
-				throw std::runtime_error("Failed to read APPDATA path!");
-			}
+				PWSTR path;
+				if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
+				{
+					throw std::runtime_error("Failed to read APPDATA path!");
+				}
 
-			auto _ = utils::finally([&path]
-			{
-				CoTaskMemFree(path);
-			});
+				auto _ = utils::finally([&path]
+				{
+					CoTaskMemFree(path);
+				});
 
-			static auto appdata = std::filesystem::path(path) / "Plutonium";
-			return appdata;
-		}();
+				static auto appdata = std::filesystem::path(path);
+				return appdata;
+			}();
 
-		return appdata_path;
+			return appdata_path;
+		}
+	}
+
+	std::filesystem::path get_appdata_path(bool legacy_folder)
+	{
+		return get_local_appdata() / (legacy_folder ? "Plutonium" : "Plutonium-oldstable");
 	}
 }
