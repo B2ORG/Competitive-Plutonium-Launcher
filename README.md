@@ -1,4 +1,4 @@
-# [DOWNLOAD (COMING SOON)](#)
+# [DOWNLOAD](https://b2.wtf/tools/competitive-launcher)
 
 # Competitive-Pluto-Launcher
 Launcher that downloads a specific version of Plutonium that is strictly designed for competitive games.
