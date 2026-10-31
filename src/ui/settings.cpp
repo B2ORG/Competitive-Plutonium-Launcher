@@ -2,7 +2,9 @@
 
 #include "settings.hpp"
 #include "title_bar.hpp"
+
 #include "components/window.hpp"
+#include "components/migrator.hpp"
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
@@ -94,9 +96,16 @@ namespace settings
 				"Play the Plutonium intro on start", &config::info.show_startup_cinematic);
 
 			auto* appdata = new button_setting("Plutonium Install Folder",
-				{}, "OPEN", open_appdata_folder);
+				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
 
-			return { "settings", "SETTINGS", { username, cinematic, appdata } };
+			// TODO: remove this after a bit of time.
+			auto* manual_migrate = new button_setting("Copy Plutonium Configs",
+				"If your configs were not copied over already, click this button", "COPY", []()
+				{
+					migrator::run();
+				});
+
+			return { "settings", "SETTINGS", { username, cinematic, appdata, manual_migrate } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
