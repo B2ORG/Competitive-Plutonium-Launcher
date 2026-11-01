@@ -11,7 +11,7 @@
 #include <utils/string.hpp>
 #include <utils/http.hpp>
 
-#define ORIGINAL_NAME "plutonium-bootstrapper-win32.exe"
+#define ORIGINAL_BOOTSTRAPPER_NAME "plutonium-bootstrapper-win32.exe"
 
 namespace bootstrapper
 {
@@ -24,7 +24,7 @@ namespace bootstrapper
 
 		void rename_bin(const std::string& new_name)
 		{
-			const auto path = get_bin_path() / ORIGINAL_NAME;
+			const auto path = get_bin_path() / ORIGINAL_BOOTSTRAPPER_NAME;
 			const auto new_path = get_bin_path() / new_name;
 
 			if (std::filesystem::exists(path))
@@ -80,7 +80,7 @@ namespace bootstrapper
 
 			if (utils::io::file_exists(path))
 			{
-				const auto new_path = get_bin_path() / ORIGINAL_NAME;
+				const auto new_path = get_bin_path() / ORIGINAL_BOOTSTRAPPER_NAME;
 				std::filesystem::rename(path, new_path);
 				break;
 			}
@@ -151,7 +151,7 @@ namespace bootstrapper
 				const auto bin_dir = get_bin_path();
 				const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
 					? vanilla_binary_name
-					: ORIGINAL_NAME);
+					: ORIGINAL_BOOTSTRAPPER_NAME);
 
 				if (!launch(bootstrapper_path, settings, binary_name, username))
 				{
