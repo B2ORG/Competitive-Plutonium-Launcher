@@ -1,0 +1,147 @@
+#include <std_include.hpp>
+
+#include "tools_list.hpp"
+#include "title_bar.hpp"
+#include "components/tools.hpp"
+
+#include <utils/imgui/draw.hpp>
+
+namespace tools_list
+{
+	namespace
+	{
+		constexpr auto panel_width = 360.0f;
+		constexpr auto panel_padding = 20.0f;
+		constexpr auto panel_margin = 50.0f;
+		constexpr auto panel_rounding = 8.0f;
+		constexpr auto header_height = 44.0f;
+
+		constexpr auto row_height = 78.0f;
+		constexpr auto row_width = panel_width - panel_padding * 2.0f;
+
+		constexpr auto button_width = 110.0f;
+		constexpr auto button_height = 30.0f;
+
+		constexpr auto panel_color = IM_COL32(17, 24, 38, 215);
+		constexpr auto separator_color = IM_COL32(255, 255, 255, 25);
+		constexpr auto grey = IM_COL32(150, 150, 150, 255);
+
+		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label)
+		{
+			draw::button action_button(id, { button_width, button_height });
+			const auto item = action_button.place(pos);
+
+			draw::rect_filled(item.min, item.max,
+				item.hovered ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 35), 5.0f);
+
+			const auto text = draw::text_size(fonts::font_type::bold, 14.0f, label);
+			draw::text_centered_y(fonts::font_type::bold, 15.0f,
+				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
+				(item.min.y + item.max.y) * 0.5f, IM_COL32_WHITE, label);
+
+			return item.clicked;
+		}
+
+		void draw_status_text(const std::string& text, const float right, const float mid_y, const ImU32 color)
+		{
+			const auto size = draw::text_size(fonts::font_type::bold, 14.0f, text);
+			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
+		}
+
+		void draw_row(const tools::tool_info& info, const ImVec2 pos, const ImU32 accent)
+		{
+			const auto& tool = *info.def;
+			const auto right = pos.x + row_width - 5.0f;
+			const auto name_y = pos.y + 23.0f;
+			const auto highlight = IM_COL32(255, 190, 90, 255);
+
+			draw::text_centered_y(
+				fonts::font_type::bold,
+				15.0f,
+				pos.x,
+				pos.y + 52.0f,
+				highlight,
+				"Mandatory for " + tool.categories
+			);
+
+			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE, tool.name);
+
+			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
+
+			switch (info.status)
+			{
+			case tools::state::ready:
+				if (info.installed)
+				{
+					draw_status_text("INSTALLED", right, name_y, accent);
+				}
+				else if (draw_action_button("##download", button_pos, "DOWNLOAD"))
+				{
+					tools::download(tool);
+				}
+				break;
+
+			case tools::state::update_available:
+				if (draw_action_button("##update", button_pos, "UPDATE"))
+				{
+					tools::download(tool);
+				}
+				break;
+
+			case tools::state::unavailable:
+				draw_status_text("UNAVAILABLE", right, name_y, grey);
+				break;
+			}
+		}
+	}
+
+	void draw(const ImVec2 origin, const ImVec2 size)
+	{
+		const auto game = launcher::get()->current_game_;
+		if (!game)
+		{
+			return;
+		}
+
+		const auto tools = tools::get_tools(game->id);
+		if (tools.empty())
+		{
+			return;
+		}
+
+		const auto rows_height = row_height * static_cast<float>(tools.size());
+
+		const ImVec2 min{ origin.x + size.x - panel_margin - panel_width, origin.y + panel_margin };
+		const ImVec2 max{ min.x + panel_width, min.y + header_height + rows_height + panel_padding * 0.5f };
+
+		draw::rect_filled(min, max, panel_color, panel_rounding);
+		draw::rect(min, max, title_bar::border_color, 1.0f, panel_rounding);
+
+		draw::text_centered_y(fonts::font_type::bold, 14.0f,
+			min.x + panel_padding, min.y + header_height * 0.5f, grey, "MANDATORY PATCHES");
+
+		draw::rect_filled({ min.x + panel_padding, min.y + header_height - 1.0f },
+			{ max.x - panel_padding, min.y + header_height }, separator_color);
+
+		ImGui::PushID("tools");
+
+		for (size_t i = 0; i < tools.size(); ++i)
+		{
+			const ImVec2 row_pos{ min.x + panel_padding,
+				min.y + header_height + row_height * static_cast<float>(i) };
+
+			ImGui::PushID(static_cast<int>(i));
+			draw_row(tools[i], row_pos, game->color);
+			ImGui::PopID();
+
+			// no separator after the last row
+			if (i + 1 < tools.size())
+			{
+				draw::rect_filled({ row_pos.x, row_pos.y + row_height - 1.0f },
+					{ row_pos.x + row_width, row_pos.y + row_height }, separator_color);
+			}
+		}
+
+		ImGui::PopID();
+	}
+}

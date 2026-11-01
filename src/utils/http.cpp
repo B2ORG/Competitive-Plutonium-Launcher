@@ -63,11 +63,19 @@ namespace utils::http
 		}
 
 		std::vector<char> buffer;
+		char error_buffer[CURL_ERROR_SIZE]{};
+
 		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
 		curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
-
+		curl_easy_setopt(curl, CURLOPT_USERAGENT, "Competitive-Pluto-Launcher/1.0");
+		curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+		curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+		curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+		curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
 		curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
+		curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_buffer);
 
 		if (progress)
 		{
@@ -76,12 +84,31 @@ namespace utils::http
 			curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progress);
 		}
 
-		CURLcode res = curl_easy_perform(curl);
+		const auto result = curl_easy_perform(curl);
+
+		long response_code = 0;
+		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code);
 		curl_easy_cleanup(curl);
 
-		if (res != CURLE_OK)
+		if (result != CURLE_OK)
 		{
-			throw std::runtime_error("Curl failed: " + std::string(curl_easy_strerror(res)));
+			const auto error = error_buffer[0]
+				? std::string(error_buffer)
+				: std::string(curl_easy_strerror(result));
+
+			throw std::runtime_error("HTTP request failed: " + error);
+		}
+
+		if (response_code < 200 || response_code >= 300)
+		{
+			throw std::runtime_error(
+				std::format("HTTP request failed with status {}", response_code)
+			);
+		}
+
+		if (buffer.empty())
+		{
+			throw std::runtime_error("HTTP request returned an empty response");
 		}
 
 		return std::string(buffer.begin(), buffer.end());

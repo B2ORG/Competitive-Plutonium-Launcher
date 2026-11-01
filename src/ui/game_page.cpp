@@ -3,6 +3,7 @@
 #include "game_page.hpp"
 #include "game_list.hpp"
 #include "settings.hpp"
+#include "tools_list.hpp"
 #include "resource.hpp"
 #include "components/bootstrapper.hpp"
 
@@ -164,5 +165,6 @@ namespace game_page
 		draw_game_info(name_y);
 		draw_play_button(buttons_y);
 		draw_settings_button(buttons_y);
+		tools_list::draw(origin, size);
 	}
 }
