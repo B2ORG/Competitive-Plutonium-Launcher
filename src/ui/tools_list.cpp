@@ -53,15 +53,20 @@ namespace tools_list
 			const auto& tool = *info.def;
 			const auto right = pos.x + row_width - 5.0f;
 			const auto name_y = pos.y + 23.0f;
-			const auto highlight = IM_COL32(255, 190, 90, 255);
+			auto description_color = IM_COL32(150, 150, 150, 255);
+
+			if (tool.mandatory)
+			{
+				description_color = IM_COL32(255, 190, 90, 255);
+			}
 
 			draw::text_centered_y(
 				fonts::font_type::bold,
 				15.0f,
 				pos.x,
 				pos.y + 52.0f,
-				highlight,
-				"Mandatory for " + tool.categories
+				description_color,
+				tool.description
 			);
 
 			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE, tool.name);
@@ -118,7 +123,7 @@ namespace tools_list
 		draw::rect(min, max, title_bar::border_color, 1.0f, panel_rounding);
 
 		draw::text_centered_y(fonts::font_type::bold, 14.0f,
-			min.x + panel_padding, min.y + header_height * 0.5f, grey, "MANDATORY PATCHES");
+			min.x + panel_padding, min.y + header_height * 0.5f, grey, "AVAILABLE TOOLS");
 
 		draw::rect_filled({ min.x + panel_padding, min.y + header_height - 1.0f },
 			{ max.x - panel_padding, min.y + header_height }, separator_color);

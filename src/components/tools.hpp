@@ -8,7 +8,8 @@ namespace tools
 		std::string name;
 		std::string hash; // current hashes, we send it to b2 to trick this thing into installing it
 		std::filesystem::path install_path;
-		std::string categories;
+		std::string description;
+		bool mandatory;
 	};
 
 	enum class state

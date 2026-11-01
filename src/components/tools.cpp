@@ -14,30 +14,45 @@ namespace tools
 	{
 		const std::vector<tool> registered_tools
 		{
+			// waw
 			{
 				"t4", "WAW Community Patch",
 				"0xCE09B2AF",
 				"storage\\t4\\raw\\scripts\\sp\\waw-community-patch.gsc",
-				"every category"
+				"Mandatory for every category",
+				true
 			},
 
+			// bo1
+			{
+				"t5", "Competitive T5 Plugin",
+				"0x171C983A",
+				"plugins\\ct5.dll",
+				"Quality of life plugin that offers in-game timers & more",
+				false
+			},
+
+			// bo2
 			{
 				"t6", "B2OP",
 				"0x012C7252",
 				"storage\\t6\\raw\\scripts\\zm\\b2op-plutonium.gsc",
-				"all High Round related categories"
+				"Mandatory for all High Round related categories",
+				true
 			},
 			{
 				"t6", "B2FR (HUD)",
 				"0x719331B2",
 				"storage\\t6\\raw\\scripts\\zm\\b2fr_hud.gsc",
-				"First Rooms"
+				"Mandatory for First Rooms",
+				true
 			},
 			{
 				"t6", "B2FR (No HUD)",
 				"0x2EDFFA96",
 				"storage\\t6\\raw\\scripts\\zm\\b2fr_nohud.gsc",
-				"First Rooms"
+				"Mandatory for First Rooms",
+				true
 			}
 		};
 
