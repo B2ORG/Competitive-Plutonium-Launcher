@@ -83,6 +83,7 @@
 // stuff we'll need
 #include <utils/io.hpp>
 #include <utils/nt.hpp>
+#include <utils/crc32.hpp>
 #include <utils/string.hpp>
 #include <utils/json_struct.hpp>
 

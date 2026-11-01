@@ -1,9 +1,10 @@
-
 #include <std_include.hpp>
 
 #include "tools.hpp"
 #include "ui/overlay.hpp"
 
+#include <utils/b2.hpp>
+#include <utils/crc32.hpp>
 #include <utils/http.hpp>
 #include <utils/plutonium.hpp>
 
@@ -14,10 +15,9 @@ namespace tools
 		const std::vector<tool> registered_tools
 		{
 			{
-				"t4", "WaW Community Patch",
+				"t4", "WAW Community Patch",
 				"0xCE09B2AF",
 				"storage\\t4\\raw\\scripts\\sp\\waw-community-patch.gsc",
-				"https://gitlab.com/-/project/69300023/uploads/3ea0298c3d2a9327a13b219a1f1a19b5/waw-community-patch.gsc",
 				"every category"
 			},
 
@@ -25,78 +25,179 @@ namespace tools
 				"t6", "B2OP",
 				"0x012C7252",
 				"storage\\t6\\raw\\scripts\\zm\\b2op-plutonium.gsc",
-				"https://github.com/B2ORG/T6-B2OP-PATCH/releases/download/v4.12/b2op-plutonium.gsc",
 				"all High Round related categories"
 			},
 			{
 				"t6", "B2FR (HUD)",
 				"0x719331B2",
 				"storage\\t6\\raw\\scripts\\zm\\b2fr_hud.gsc",
-				"https://github.com/B2ORG/T6-B2FR-PATCH/releases/download/v3.9/b2fr_hud.gsc",
 				"First Rooms"
 			},
 			{
 				"t6", "B2FR (No HUD)",
 				"0x2EDFFA96",
 				"storage\\t6\\raw\\scripts\\zm\\b2fr_nohud.gsc",
-				"https://github.com/B2ORG/T6-B2FR-PATCH/releases/download/v3.9/b2fr_nohud.gsc",
 				"First Rooms"
 			}
 		};
 
+		constexpr auto remote_refresh_interval = std::chrono::minutes(10);
+		constexpr auto remote_retry_delay = std::chrono::seconds(30);
+
 		std::mutex download_mutex;
 		std::mutex files_mutex;
 
-		// crc32, move this to its own func at some point
+		std::mutex remote_mutex;
+		std::unordered_map<std::string, utils::b2::check_result> remote_cache;
+		std::chrono::steady_clock::time_point last_remote_success{};
+		std::chrono::steady_clock::time_point last_remote_attempt{};
+		std::atomic_bool remote_in_flight{ false };
+
+		// get_tools runs every frame, so don't re-hash the files every time. guarded by files_mutex
+		std::unordered_map<std::string, local_checksum> local_cache;
+
 		std::string get_checksum(const std::filesystem::path& path)
 		{
-			std::ifstream file(path, std::ios::binary);
-
-			if (!file)
-			{
-				return {};
-			}
-
-			auto crc = 0xFFFFFFFFu;
-			std::array<char, 4096> buffer{};
-
-			while (file.read(buffer.data(), buffer.size()) || file.gcount())
-			{
-				for (std::streamsize i = 0; i < file.gcount(); ++i)
-				{
-					crc ^= static_cast<unsigned char>(buffer[i]);
-
-					for (auto bit = 0; bit < 8; ++bit)
-					{
-						crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-					}
-				}
-			}
-
-			if (file.bad())
-			{
-				return {};
-			}
-
-			crc ^= 0xFFFFFFFFu;
-			file.close();
-
-			return std::format("0x{:08X}", crc);
+			const auto crc = utils::crc32::from_file(path);
+			return crc ? utils::crc32::to_readable_string(*crc) : std::string{};
 		}
 
-		bool is_tool_installed(const tool& tool)
+		// only call with files_mutex held
+		std::string get_cached_checksum(const std::filesystem::path& path)
 		{
-			const auto path = utils::plutonium::get_appdata_path() / tool.install_path;
-
-			if (!utils::io::file_exists(path))
+			std::error_code ec;
+			const auto modified = std::filesystem::last_write_time(path, ec);
+			if (ec)
 			{
-				return false;
+				return {};
 			}
 
-			return get_checksum(path) == tool.hash;
+			const auto size = std::filesystem::file_size(path, ec);
+			if (ec)
+			{
+				return {};
+			}
+
+			auto& entry = local_cache[path.string()];
+			if (entry.hash.empty() || entry.modified != modified || entry.size != size)
+			{
+				entry = { modified, size, get_checksum(path) };
+			}
+
+			return entry.hash;
 		}
 
-		void install(const tool& tool, const overlay::progress& progress)
+		void fetch_remote(std::vector<std::string> hashes)
+		{
+			try
+			{
+				const auto results = utils::b2::check(hashes);
+
+				const std::lock_guard lock(remote_mutex);
+
+				for (const auto& hash : hashes)
+				{
+					const auto it = results.find(hash);
+					remote_cache[hash] = it != results.end() ? it->second : utils::b2::check_result{};
+				}
+
+				last_remote_success = std::chrono::steady_clock::now();
+			}
+			catch (const std::exception& e)
+			{
+			#ifdef DEBUG
+				printf("Could not check b2 for tool updates: %s\n", e.what());
+			#endif
+			}
+
+			remote_in_flight = false;
+		}
+
+		void request_remote_refresh(const std::vector<std::string>& wanted)
+		{
+			if (remote_in_flight.exchange(true))
+			{
+				return;
+			}
+
+			std::vector<std::string> to_send;
+
+			{
+				const std::lock_guard lock(remote_mutex);
+				const auto now = std::chrono::steady_clock::now();
+
+				const bool missing = std::ranges::any_of(wanted, [](const std::string& hash)
+				{
+					return !remote_cache.contains(hash);
+				});
+
+				const bool stale = last_remote_success == std::chrono::steady_clock::time_point{} ||
+					now - last_remote_success >= remote_refresh_interval;
+
+				const bool cooling_down = last_remote_attempt != std::chrono::steady_clock::time_point{} &&
+					now - last_remote_attempt < remote_retry_delay;
+
+				if ((!missing && !stale) || cooling_down)
+				{
+					remote_in_flight = false;
+					return;
+				}
+
+				last_remote_attempt = now;
+
+				// what gets us the latest file
+				for (const auto& tool : registered_tools)
+				{
+					to_send.push_back(utils::b2::normalize_hash(tool.hash));
+				}
+
+				to_send.insert(to_send.end(), wanted.begin(), wanted.end());
+			}
+
+			std::ranges::sort(to_send);
+			const auto duplicates = std::ranges::unique(to_send);
+			to_send.erase(duplicates.begin(), duplicates.end());
+
+			std::thread(fetch_remote, std::move(to_send)).detach();
+		}
+
+		std::optional<utils::b2::check_result> get_check(const std::string& hash)
+		{
+			const std::lock_guard lock(remote_mutex);
+
+			const auto it = remote_cache.find(hash);
+			if (it == remote_cache.end())
+			{
+				return std::nullopt;
+			}
+
+			return it->second;
+		}
+
+		// the latest file for this tool, always looked up through its baseline hash
+		std::optional<remote_info> get_latest(const tool& tool)
+		{
+			const auto check = get_check(utils::b2::normalize_hash(tool.hash));
+			if (!check)
+			{
+				return std::nullopt;
+			}
+
+			const auto* latest = check->latest();
+			if (!latest || latest->checksum.empty() || latest->download_url.empty())
+			{
+				return std::nullopt;
+			}
+
+			return remote_info{
+				latest->checksum,
+				latest->version,
+				latest->download_url,
+				check->new_file.has_value()
+			};
+		}
+
+		void install(const tool& tool, const remote_info& remote, const overlay::progress& progress)
 		{
 			const std::lock_guard download_lock(download_mutex);
 
@@ -117,7 +218,7 @@ namespace tools
 
 			const auto status = std::format("Downloading {}...", tool.name);
 
-			utils::http::download_file(tool.download_url, temp,
+			utils::http::download_file(remote.download_url, temp,
 				[&](const size_t now, const size_t total)
 				{
 					return progress(
@@ -133,8 +234,7 @@ namespace tools
 			}
 
 			// it WILL invalidate a game if the hash is not exactly what it is supposed to be
-			const auto checksum = get_checksum(temp);
-			if (checksum != tool.hash)
+			if (!utils::b2::verify_file(temp, remote.checksum))
 			{
 				std::filesystem::remove(temp, ec);
 				throw std::runtime_error("Downloaded file failed CRC32 verification");
@@ -166,22 +266,25 @@ namespace tools
 				throw; // this works?
 			}
 
-			// t6 specific rule: no patches can mix, and no other custom patches, they are exclusive to one another
+			std::filesystem::remove(backup, ec);
+
+			// t6 specific rule: no patches can mix, they are exclusive to one another
 			if (tool.game_id == "t6")
 			{
-				for (const auto& existing : registered_tools)
+				for (const auto& other : registered_tools)
 				{
-					if (existing.game_id != tool.game_id ||
-						existing.install_path == tool.install_path)
+					if (other.game_id != tool.game_id ||
+						other.install_path == tool.install_path)
 					{
 						continue;
 					}
 
+					const auto other_path = appdata / other.install_path;
+
 					ec.clear();
+					std::filesystem::remove(other_path, ec);
 				}
 			}
-
-			std::filesystem::remove(backup, ec);
 		}
 	}
 
@@ -190,7 +293,16 @@ namespace tools
 		const std::lock_guard files_lock(files_mutex);
 
 		const auto appdata = utils::plutonium::get_appdata_path();
-		std::vector<tool_info> result;
+
+		struct local_tool
+		{
+			const tool* def;
+			bool installed;
+			std::string hash; // normalized hash of what is on disk, empty if not installed or unreadable
+		};
+
+		std::vector<local_tool> locals;
+		std::vector<std::string> wanted;
 
 		for (const auto& tool : registered_tools)
 		{
@@ -201,31 +313,78 @@ namespace tools
 
 			const auto path = appdata / tool.install_path;
 			const bool installed = utils::io::file_exists(path);
-			const bool up_to_date = installed && is_tool_installed(tool);
-			const bool available = !tool.download_url.empty();
+
+			std::string hash;
+			if (installed)
+			{
+				hash = utils::b2::normalize_hash(get_cached_checksum(path));
+			}
+
+			// if it's installed what's on disk is what b2 needs to judge, not our baseline
+			wanted.push_back(utils::b2::normalize_hash(tool.hash));
+			if (!hash.empty())
+			{
+				wanted.push_back(hash);
+			}
+
+			locals.push_back({ &tool, installed, std::move(hash) });
+		}
+
+		request_remote_refresh(wanted);
+
+		std::vector<tool_info> result;
+
+		for (const auto& local : locals)
+		{
+			const auto latest = get_latest(*local.def);
 
 			// doesn't show up if unavailable, default to it
 			auto status = state::unavailable;
+			auto installed = local.installed;
+			std::string version = latest ? latest->version : std::string{};
 
-			if (!installed && available)
+			if (!local.installed)
+			{
+				if (latest)
+				{
+					status = state::ready;
+				}
+			}
+			else if (!latest || local.hash.empty())
+			{
+				// b2 hasn't answered (offline or still loading) or the file is unreadable, can't tell
+				status = state::ready;
+			}
+			else if (local.hash == utils::b2::normalize_hash(latest->checksum))
 			{
 				status = state::ready;
 			}
-			else if (installed && up_to_date)
+			else if (const auto check = get_check(local.hash); !check)
 			{
+				// we haven't asked b2 about this file yet
 				status = state::ready;
 			}
-			else if (installed && available)
+			else if (check->new_file)
 			{
 				status = state::update_available;
 			}
+			else if (check->old_file)
+			{
+				status = state::ready;
+			}
+			else
+			{
+				// b2 doesn't know this file (modified or custom), treat it as not installed so a download is offered
+				status = state::ready;
+				installed = false;
+			}
 
 			result.push_back({
-				&tool,
+				local.def,
 				status,
-				{},
+				std::move(version),
 				installed
-			});
+				});
 		}
 
 		return result;
@@ -233,18 +392,19 @@ namespace tools
 
 	void download(const tool& tool)
 	{
-		if (tool.download_url.empty())
+		const auto remote = get_latest(tool);
+		if (!remote)
 		{
 			return;
 		}
 
 		overlay::run_task(
 			std::format("DOWNLOADING {}", utils::string::to_upper(tool.name)),
-			[&tool](const overlay::progress& progress)
+			[&tool, remote = *remote](const overlay::progress& progress)
 			{
 				try
 				{
-					install(tool, progress);
+					install(tool, remote, progress);
 				}
 				catch (const std::exception& e)
 				{
@@ -253,9 +413,9 @@ namespace tools
 						return;
 					}
 
-				#ifdef DEBUG
+#ifdef DEBUG
 					printf("Could not download %s: %s\n", tool.name.c_str(), e.what());
-				#endif
+#endif
 
 					progress(std::format("Download failed: {}", e.what()), 0.0f);
 					progress.wait(5.0f);

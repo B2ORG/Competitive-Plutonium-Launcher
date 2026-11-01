@@ -1,4 +1,3 @@
-
 #pragma once
 
 namespace tools
@@ -7,9 +6,8 @@ namespace tools
 	{
 		std::string game_id;
 		std::string name;
-		std::string hash;
+		std::string hash; // current hashes, we send it to b2 to trick this thing into installing it
 		std::filesystem::path install_path;
-		std::string download_url;
 		std::string categories;
 	};
 
@@ -34,6 +32,13 @@ namespace tools
 		std::string version;
 		std::string download_url;
 		bool update_available = false;
+	};
+
+	struct local_checksum
+	{
+		std::filesystem::file_time_type modified;
+		std::uintmax_t size;
+		std::string hash;
 	};
 
 	std::vector<tool_info> get_tools(const std::string& game_id);

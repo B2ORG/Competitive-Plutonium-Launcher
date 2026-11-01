@@ -4,6 +4,7 @@
 #include "updater.hpp"
 
 #include <utils/http.hpp>
+#include <utils/sha1.hpp>
 #include <utils/plutonium.hpp>
 #include <version.hpp>
 
@@ -33,6 +34,16 @@ namespace updater
 		{
 			path += suffix;
 			return path;
+		}
+
+		bool verify_file(const std::filesystem::path& path, const std::string& expected_hash)
+		{
+			if (!std::filesystem::exists(path))
+			{
+				return false;
+			}
+
+			return SHA1::from_file(path) == expected_hash;
 		}
 	}
 
@@ -123,7 +134,7 @@ namespace updater
 					return;
 				}
 
-				if (!utils::http::verify_file(base_path / file.name, file.hash))
+				if (!verify_file(base_path / file.name, file.hash))
 				{
 					outdated.push_back(&file);
 				}
@@ -190,7 +201,7 @@ namespace updater
 			// safety checks
 			if (!report(progress, "Verifying launcher update", -1.0f)
 				|| utils::io::file_size(new_path) != info->size
-				|| !utils::http::verify_file(new_path, info->sha1))
+				|| !verify_file(new_path, info->sha1))
 			{
 				printf("erm...\n");
 				discard_download();
@@ -280,7 +291,7 @@ namespace updater
 				return;
 			}
 
-			const auto hash_matches = utils::http::verify_file(self.get_path(), cdn_info->sha1);
+			const auto hash_matches = verify_file(self.get_path(), cdn_info->sha1);
 			if (!hash_matches)
 			{
 				update_self(cdn_info.get(), self, progress);

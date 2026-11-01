@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "http.hpp"
+#include "version.hpp"
 
 #pragma warning(push)
 #pragma warning(disable: 4310)
@@ -28,6 +29,50 @@ namespace utils::http
 			const auto& progress = *static_cast<const progress_callback*>(userp);
 			return progress(static_cast<size_t>(now), static_cast<size_t>(total)) ? 0 : 1;
 		}
+
+		std::string perform(CURL* curl, const progress_callback& progress, long* status_code = nullptr)
+		{
+			std::vector<char> buffer;
+			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
+			curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
+
+			curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
+			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+			curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
+			curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+			curl_easy_setopt(curl, CURLOPT_USERAGENT, "Comp-Pluto-Launcher/1.0");
+
+			if (progress)
+			{
+				curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+				curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, transfer_info_callback);
+				curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progress);
+			}
+
+			const CURLcode res = curl_easy_perform(curl);
+
+			long code = 0;
+			curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &code);
+
+			if (status_code)
+			{
+				*status_code = code;
+			}
+
+			curl_easy_cleanup(curl);
+
+			if (res == CURLE_HTTP_RETURNED_ERROR)
+			{
+				throw std::runtime_error("The server answered with HTTP " + std::to_string(code));
+			}
+
+			if (res != CURLE_OK)
+			{
+				throw std::runtime_error("Curl failed: " + std::string(curl_easy_strerror(res)));
+			}
+
+			return std::string(buffer.begin(), buffer.end());
+		}
 	}
 
 	bool has_internet_connection()
@@ -48,7 +93,6 @@ namespace utils::http
 
 		long status_code = 0;
 		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status_code);
-
 		curl_easy_cleanup(curl);
 
 		return result == CURLE_OK && status_code >= 200 && status_code < 400;
@@ -62,56 +106,44 @@ namespace utils::http
 			throw std::runtime_error("Failed to init curl");
 		}
 
-		std::vector<char> buffer;
-		char error_buffer[CURL_ERROR_SIZE]{};
+		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+
+		return perform(curl, progress);
+	}
+
+	std::string http_post(const std::string& url, const std::string& body,
+		const std::vector<std::string>& headers, const progress_callback& progress)
+	{
+		CURL* curl = curl_easy_init();
+		if (!curl)
+		{
+			throw std::runtime_error("Failed to init curl");
+		}
+
+		curl_slist* header_list = nullptr;
+		for (const auto& header : headers)
+		{
+			header_list = curl_slist_append(header_list, header.c_str());
+		}
+
+		const std::unique_ptr<curl_slist, void(*)(curl_slist*)> header_guard(header_list, curl_slist_free_all);
 
 		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-		curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
-		curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
-		curl_easy_setopt(curl, CURLOPT_USERAGENT, "Competitive-Pluto-Launcher/1.0");
-		curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-		curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
-		curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
-		curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
-		curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
-		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
-		curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error_buffer);
+		curl_easy_setopt(curl, CURLOPT_POST, 1L);
+		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
+		curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
+		curl_easy_setopt(curl, CURLOPT_HTTPHEADER, header_list);
+		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
 
-		if (progress)
+		long status_code = 0;
+		auto response = perform(curl, progress, &status_code);
+
+		if (status_code != 200)
 		{
-			curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
-			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, transfer_info_callback);
-			curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &progress);
+			throw std::runtime_error("The server answered with HTTP " + std::to_string(status_code));
 		}
 
-		const auto result = curl_easy_perform(curl);
-
-		long response_code = 0;
-		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code);
-		curl_easy_cleanup(curl);
-
-		if (result != CURLE_OK)
-		{
-			const auto error = error_buffer[0]
-				? std::string(error_buffer)
-				: std::string(curl_easy_strerror(result));
-
-			throw std::runtime_error("HTTP request failed: " + error);
-		}
-
-		if (response_code < 200 || response_code >= 300)
-		{
-			throw std::runtime_error(
-				std::format("HTTP request failed with status {}", response_code)
-			);
-		}
-
-		if (buffer.empty())
-		{
-			throw std::runtime_error("HTTP request returned an empty response");
-		}
-
-		return std::string(buffer.begin(), buffer.end());
+		return response;
 	}
 
 	void download_file(const std::string& url, const std::filesystem::path& dest, const progress_callback& progress)
@@ -121,15 +153,5 @@ namespace utils::http
 
 		std::ofstream out(dest, std::ios::binary);
 		out.write(body.data(), body.size());
-	}
-
-	bool verify_file(const std::filesystem::path& path, const std::string& expected_hash)
-	{
-		if (!std::filesystem::exists(path))
-		{
-			return false;
-		}
-
-		return SHA1::from_file(path) == expected_hash;
 	}
 }
