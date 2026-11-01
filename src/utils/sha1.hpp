@@ -22,6 +22,8 @@
 #ifndef SHA1_HPP
 #define SHA1_HPP
 
+#pragma warning(push)
+#pragma warning(disable: 4310)
 
 #include <cstdint>
 #include <fstream>
@@ -339,4 +341,5 @@ inline std::string SHA1::from_file(const std::filesystem::path& filename)
 	return checksum.final();
 }
 
+#pragma warning(pop)
 #endif /* SHA1_HPP */

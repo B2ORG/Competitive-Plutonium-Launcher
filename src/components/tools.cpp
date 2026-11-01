@@ -103,7 +103,7 @@ namespace tools
 
 				last_remote_success = std::chrono::steady_clock::now();
 			}
-			catch (const std::exception& e)
+			catch ([[maybe_unused]] const std::exception& e)
 			{
 			#ifdef DEBUG
 				printf("Could not check b2 for tool updates: %s\n", e.what());

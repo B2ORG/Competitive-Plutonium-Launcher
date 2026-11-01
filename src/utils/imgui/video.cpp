@@ -41,8 +41,8 @@ namespace video
 				return false;
 			}
 
-			reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
-			reader->SetStreamSelection(MF_SOURCE_READER_FIRST_VIDEO_STREAM, TRUE);
+			reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
+			reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), TRUE);
 
 			ComPtr<IMFMediaType> requested;
 			if (FAILED(MFCreateMediaType(&requested)))
@@ -53,13 +53,13 @@ namespace video
 			requested->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
 			requested->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
 
-			if (FAILED(reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, requested.Get())))
+			if (FAILED(reader->SetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, requested.Get())))
 			{
 				return false;
 			}
 
 			ComPtr<IMFMediaType> current;
-			if (FAILED(reader->GetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, &current)))
+			if (FAILED(reader->GetCurrentMediaType(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), &current)))
 			{
 				return false;
 			}
@@ -266,7 +266,7 @@ namespace video
 					LONGLONG timestamp = 0;
 					ComPtr<IMFSample> sample;
 
-					const auto hr = reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr,
+					const auto hr = reader->ReadSample(static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), 0, nullptr,
 						&flags, &timestamp, &sample);
 					const bool done = FAILED(hr) || (flags & (MF_SOURCE_READERF_ENDOFSTREAM | MF_SOURCE_READERF_ERROR));
 
