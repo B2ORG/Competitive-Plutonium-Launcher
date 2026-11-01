@@ -165,6 +165,10 @@ namespace game_page
 		draw_game_info(name_y);
 		draw_play_button(buttons_y);
 		draw_settings_button(buttons_y);
-		tools_list::draw(origin, size);
+
+		if (launcher::get()->online_)
+		{
+			tools_list::draw(origin, size);
+		}
 	}
 }
