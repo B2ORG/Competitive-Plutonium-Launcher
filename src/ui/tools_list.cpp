@@ -75,6 +75,9 @@ namespace tools_list
 
 			switch (info.status)
 			{
+			case tools::state::loading:
+				break;
+
 			case tools::state::ready:
 				if (info.installed)
 				{

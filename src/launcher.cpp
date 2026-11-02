@@ -133,7 +133,7 @@ namespace launcher
 
 		get()->online_ = utils::http::has_internet_connection();
 
-#ifndef DEBUG
+	#ifndef DEBUG
 		if (get()->online_)
 		{
 			overlay::run_task("UPDATING LAUNCHER", [](const overlay::progress& progress)
@@ -141,7 +141,7 @@ namespace launcher
 				updater::self::run(progress);
 			});
 		}
-#endif
+	#endif
 
 		if (!config::load())
 		{

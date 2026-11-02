@@ -65,7 +65,7 @@ namespace tools
 		std::mutex remote_mutex;
 		std::unordered_map<std::string, utils::b2::check_result> remote_cache;
 		std::chrono::steady_clock::time_point last_remote_success{};
-		std::chrono::steady_clock::time_point last_remote_attempt{};
+		std::chrono::steady_clock::time_point last_remote_failure{};
 		std::atomic_bool remote_in_flight{ false };
 
 		// get_tools runs every frame, so don't re-hash the files every time. guarded by files_mutex
@@ -120,6 +120,11 @@ namespace tools
 			}
 			catch ([[maybe_unused]] const std::exception& e)
 			{
+				{
+					const std::lock_guard lock(remote_mutex);
+					last_remote_failure = std::chrono::steady_clock::now();
+				}
+
 			#ifdef DEBUG
 				printf("Could not check b2 for tool updates: %s\n", e.what());
 			#endif
@@ -136,6 +141,7 @@ namespace tools
 			}
 
 			std::vector<std::string> to_send;
+			bool blocking = false;
 
 			{
 				const std::lock_guard lock(remote_mutex);
@@ -149,8 +155,8 @@ namespace tools
 				const bool stale = last_remote_success == std::chrono::steady_clock::time_point{} ||
 					now - last_remote_success >= remote_refresh_interval;
 
-				const bool cooling_down = last_remote_attempt != std::chrono::steady_clock::time_point{} &&
-					now - last_remote_attempt < remote_retry_delay;
+				const bool cooling_down = last_remote_failure != std::chrono::steady_clock::time_point{} &&
+					now - last_remote_failure < remote_retry_delay;
 
 				if ((!missing && !stale) || cooling_down)
 				{
@@ -158,9 +164,7 @@ namespace tools
 					return;
 				}
 
-				last_remote_attempt = now;
-
-				// what gets us the latest file
+				blocking = missing;
 				for (const auto& tool : registered_tools)
 				{
 					to_send.push_back(utils::b2::normalize_hash(tool.hash));
@@ -172,6 +176,21 @@ namespace tools
 			std::ranges::sort(to_send);
 			const auto duplicates = std::ranges::unique(to_send);
 			to_send.erase(duplicates.begin(), duplicates.end());
+
+			if (blocking)
+			{
+				const auto started = overlay::run_task("CHECKING FOR UPDATES",
+					[to_send](const overlay::progress& progress)
+				{
+					progress("Getting tool metadata...", -1.0f);
+					fetch_remote(to_send);
+				});
+
+				if (started)
+				{
+					return;
+				}
+			}
 
 			std::thread(fetch_remote, std::move(to_send)).detach();
 		}
@@ -345,6 +364,16 @@ namespace tools
 		for (const auto& local : locals)
 		{
 			const auto latest = get_latest(*local.def);
+
+			const bool missing_data = !latest ||
+				(local.installed && !local.hash.empty() && !get_check(local.hash));
+
+			// only while a request is actually running, so being offline doesn't load forever
+			if (missing_data && remote_in_flight)
+			{
+				result.push_back({ local.def, state::loading, {}, local.installed });
+				continue;
+			}
 
 			// doesn't show up if unavailable, default to it
 			auto status = state::unavailable;

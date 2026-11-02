@@ -21,6 +21,7 @@ namespace tools
 
 	enum class state
 	{
+		loading,
 		unavailable,
 		ready,
 		update_available,
