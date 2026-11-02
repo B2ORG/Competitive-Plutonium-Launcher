@@ -114,7 +114,9 @@ namespace updater
 				unknown_length(progress, "Checking for updates..."));
 			const auto remote_info = pluto::parse_cdn_info(remote_json);
 
+		#ifdef DEBUG
 			printf("Searching \"%ws\" for updates...\n", base_path.c_str());
+		#endif
 
 			// hashing every file takes a moment, so this part has its own progress
 			std::vector<const file_info*> outdated;
@@ -145,7 +147,9 @@ namespace updater
 				const auto& file = *outdated[i];
 				const auto status = std::format("Updating {} ({}/{})", file.name, i + 1, outdated.size());
 
+			#ifdef DEBUG
 				printf("Updating \"%s\"\n", file.name.c_str());
+			#endif
 
 				// the bar covers all the files, each one fills its own share of it
 				const auto file_progress = [&](const size_t now, const size_t size)
@@ -162,7 +166,9 @@ namespace updater
 				utils::http::download_file(remote_info.base_url + file.hash, base_path / file.name, file_progress);
 			}
 
+		#ifdef DEBUG
 			printf(outdated.empty() ? "No updates found...\n" : "Plutonium update finished...\n");
+		#endif
 		}
 	}
 
@@ -194,7 +200,11 @@ namespace updater
 			catch (...)
 			{
 				discard_download();
+
+			#ifdef DEBUG
 				printf("Could not update the launcher...\n");
+			#endif
+
 				return;
 			}
 
@@ -203,7 +213,10 @@ namespace updater
 				|| utils::io::file_size(new_path) != info->size
 				|| !verify_file(new_path, info->sha1))
 			{
+			#ifdef DEBUG
 				printf("erm...\n");
+			#endif
+
 				discard_download();
 				return;
 			}
@@ -217,7 +230,11 @@ namespace updater
 			if (!utils::io::file_exists(path))
 			{
 				utils::io::move_file(old_path, path);
+
+			#ifdef DEBUG
 				printf("Could not install the launcher update...\n");
+			#endif
+
 				return;
 			}
 
@@ -277,7 +294,10 @@ namespace updater
 
 			if (!utils::http::has_internet_connection())
 			{
+			#ifdef DEBUG
 				printf("No internet connection, skipping the launcher update check...\n");
+			#endif
+
 				return;
 			}
 
@@ -287,7 +307,10 @@ namespace updater
 
 			if (!cdn_info)
 			{
+			#ifdef DEBUG
 				printf("Failed to check for self updates... didn't have all the info\n");
+			#endif
+
 				return;
 			}
 

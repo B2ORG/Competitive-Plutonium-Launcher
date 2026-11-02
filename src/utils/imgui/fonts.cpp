@@ -14,14 +14,12 @@ namespace fonts
 
 		if (!resource)
 		{
-			printf("failed to set resource var for %i\n", resource_id);
 			return nullptr;
 		}
 
 		const auto handle = LoadResource(module, resource);
 		if (!handle)
 		{
-			printf("failed to set handle var for %i\n", resource_id);
 			return nullptr;
 		}
 
@@ -29,7 +27,6 @@ namespace fonts
 		const auto size = SizeofResource(module, resource);
 		if (!data || size == 0)
 		{
-			printf("data for %i was bad\n", resource_id);
 			return nullptr;
 		}
 

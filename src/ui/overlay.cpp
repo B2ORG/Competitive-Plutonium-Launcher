@@ -208,7 +208,7 @@ namespace overlay
 		s.cancel = false;
 		s.busy = true;
 
-		s.worker = std::thread([work = std::move(work)]
+		s.worker = std::thread([work = std::move(work), title]
 		{
 			try
 			{
@@ -216,11 +216,15 @@ namespace overlay
 			}
 			catch (const std::exception& e)
 			{
+			#ifdef DEBUG
 				printf("Task failed: %s\n", e.what());
+			#endif
 			}
 			catch (...)
 			{
-				printf("Task failed\n");
+			#ifdef DEBUG
+				printf("Task \"%s\" failed.\n", title.c_str());
+			#endif
 			}
 
 			state().busy = false;

@@ -439,9 +439,9 @@ namespace tools
 						return;
 					}
 
-#ifdef DEBUG
+				#ifdef DEBUG
 					printf("Could not download %s: %s\n", tool.name.c_str(), e.what());
-#endif
+				#endif
 
 					progress(std::format("Download failed: {}", e.what()), 0.0f);
 					progress.wait(5.0f);

@@ -305,12 +305,6 @@ namespace video
 					}
 				}
 			}
-			else
-			{
-			#ifdef DEBUG
-				printf("video: failed to open the video (missing codec or unsupported format?)\n");
-			#endif
-			}
 		}
 
 		if (mf_started)

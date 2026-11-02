@@ -71,7 +71,9 @@ namespace migrator
 			}
 			catch (const std::filesystem::filesystem_error& e)
 			{
+			#ifdef DEBUG
 				printf("Could not copy \"%s\": %s\n", relative.generic_string().c_str(), e.what());
+			#endif
 			}
 		}
 	}
