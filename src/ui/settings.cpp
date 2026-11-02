@@ -259,7 +259,7 @@ namespace settings
 
 	void text_setting::draw(const ImVec2 pos)
 	{
-		std::array<char, 25> buffer{};
+		std::array<char, 512> buffer{};
 		std::snprintf(buffer.data(), buffer.size(), "%s", (*this->var_).c_str());
 
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, control_rounding);
