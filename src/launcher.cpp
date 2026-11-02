@@ -49,6 +49,24 @@ namespace launcher
 
 	namespace
 	{
+	#ifdef DEBUG
+		void open_console()
+		{
+			if (!AllocConsole())
+			{
+				return;
+			}
+
+			FILE* f;
+			freopen_s(&f, "CONOUT$", "w", stdout);
+			freopen_s(&f, "CONOUT$", "w", stderr);
+			freopen_s(&f, "CONIN$", "r", stdin);
+
+			std::ios::sync_with_stdio(true);
+			std::cout.clear(); std::cerr.clear(); std::cin.clear();
+		}
+	#endif
+
 		void draw()
 		{
 			const auto& io = ImGui::GetIO();
@@ -109,6 +127,10 @@ namespace launcher
 
 	bool launcher::on_startup() const
 	{
+	#ifdef DEBUG
+		open_console();
+	#endif
+
 		get()->online_ = utils::http::has_internet_connection();
 
 #ifndef DEBUG
