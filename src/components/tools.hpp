@@ -43,5 +43,6 @@ namespace tools
 	};
 
 	std::vector<tool_info> get_tools(const std::string& game_id);
+	void uninstall(const tool& tool);
 	void download(const tool& t);
 }

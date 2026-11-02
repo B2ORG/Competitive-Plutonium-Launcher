@@ -405,6 +405,17 @@ namespace tools
 		return result;
 	}
 
+	void uninstall(const tool& tool)
+	{
+		const auto& appdata = utils::plutonium::get_appdata_path();
+		const auto& path = appdata / tool.install_path;
+
+		if (utils::io::file_exists(path))
+		{
+			utils::io::remove_file(path);
+		}
+	}
+
 	void download(const tool& tool)
 	{
 		const auto remote = get_latest(tool);

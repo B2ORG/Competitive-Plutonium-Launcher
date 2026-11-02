@@ -78,7 +78,10 @@ namespace tools_list
 			case tools::state::ready:
 				if (info.installed)
 				{
-					draw_status_text("INSTALLED", right, name_y, accent);
+					if (draw_action_button("##uninstall", button_pos, "UNINSTALL"))
+					{
+						tools::uninstall(tool);
+					}
 				}
 				else if (draw_action_button("##download", button_pos, "DOWNLOAD"))
 				{
