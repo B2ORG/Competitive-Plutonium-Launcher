@@ -26,13 +26,18 @@ namespace tools_list
 		constexpr auto separator_color = IM_COL32(255, 255, 255, 25);
 		constexpr auto grey = IM_COL32(150, 150, 150, 255);
 
-		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label)
+		constexpr button_colors download_colors{ IM_COL32(34, 160, 90, 200), IM_COL32(46, 190, 108, 255) };
+		constexpr button_colors uninstall_colors{ IM_COL32(200, 60, 60, 200), IM_COL32(230, 80, 80, 255) };
+		constexpr button_colors update_colors{ IM_COL32(59, 130, 246, 200), IM_COL32(88, 152, 255, 255) };
+		constexpr button_colors repair_colors{ IM_COL32(230, 150, 30, 200), IM_COL32(250, 175, 55, 255) };
+
+		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label,
+			const button_colors& colors)
 		{
 			draw::button action_button(id, { button_width, button_height });
 			const auto item = action_button.place(pos);
 
-			draw::rect_filled(item.min, item.max,
-				item.hovered ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 35), 5.0f);
+			draw::rect_filled(item.min, item.max, item.hovered ? colors.hovered : colors.normal, 5.0f);
 
 			const auto text = draw::text_size(fonts::font_type::bold, 14.0f, label);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f,
@@ -48,7 +53,7 @@ namespace tools_list
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
 		}
 
-		void draw_row(const tools::tool_info& info, const ImVec2 pos, const ImU32 accent)
+		void draw_row(const tools::tool_info& info, const ImVec2 pos)
 		{
 			const auto& tool = *info.def;
 			const auto right = pos.x + row_width - 5.0f;
@@ -81,26 +86,26 @@ namespace tools_list
 			case tools::state::ready:
 				if (info.installed)
 				{
-					if (draw_action_button("##uninstall", button_pos, "UNINSTALL"))
+					if (draw_action_button("##uninstall", button_pos, "UNINSTALL", uninstall_colors))
 					{
 						tools::uninstall(tool);
 					}
 				}
-				else if (draw_action_button("##download", button_pos, "DOWNLOAD"))
+				else if (draw_action_button("##download", button_pos, "DOWNLOAD", download_colors))
 				{
 					tools::download(tool);
 				}
 				break;
 
 			case tools::state::update_available:
-				if (draw_action_button("##update", button_pos, "UPDATE"))
+				if (draw_action_button("##update", button_pos, "UPDATE", update_colors))
 				{
 					tools::download(tool);
 				}
 				break;
 
 			case tools::state::repair_available:
-				if (draw_action_button("##repair", button_pos, "REPAIR"))
+				if (draw_action_button("##repair", button_pos, "REPAIR", repair_colors))
 				{
 					tools::download(tool);
 				}
@@ -149,7 +154,7 @@ namespace tools_list
 				min.y + header_height + row_height * static_cast<float>(i) };
 
 			ImGui::PushID(static_cast<int>(i));
-			draw_row(tools[i], row_pos, game->color);
+			draw_row(tools[i], row_pos);
 			ImGui::PopID();
 
 			// no separator after the last row
