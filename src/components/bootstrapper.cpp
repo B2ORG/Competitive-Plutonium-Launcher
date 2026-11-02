@@ -2,6 +2,7 @@
 
 #include "bootstrapper.hpp"
 #include "updater.hpp"
+#include "tools.hpp"
 
 #include "ui/game_page.hpp"
 #include "ui/overlay.hpp"
@@ -124,6 +125,7 @@ namespace bootstrapper
 		}
 
 		// all intentional copies
+		const auto game_id = game->id;
 		const auto name = game->name;
 		const auto color = game->color;
 		const auto binary_name = game->binary_name;
@@ -142,6 +144,16 @@ namespace bootstrapper
 					updater::pluto::run(progress);
 
 					// the launcher is closing
+					if (progress.cancelled())
+					{
+						return;
+					}
+
+					if (config::info.auto_patch_updates)
+					{
+						tools::update_installed(game_id, progress);
+					}
+
 					if (progress.cancelled())
 					{
 						return;

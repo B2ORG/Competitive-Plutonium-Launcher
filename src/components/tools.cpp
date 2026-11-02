@@ -1,7 +1,7 @@
 #include <std_include.hpp>
 
-#include "tools.hpp"
 #include "ui/overlay.hpp"
+#include "tools.hpp"
 
 #include <utils/b2.hpp>
 #include <utils/crc32.hpp>
@@ -68,7 +68,6 @@ namespace tools
 		std::chrono::steady_clock::time_point last_remote_failure{};
 		std::atomic_bool remote_in_flight{ false };
 
-		// get_tools runs every frame, so don't re-hash the files every time. guarded by files_mutex
 		std::unordered_map<std::string, local_checksum> local_cache;
 
 		std::string get_checksum(const std::filesystem::path& path)
@@ -77,7 +76,6 @@ namespace tools
 			return crc ? utils::crc32::to_readable_string(*crc) : std::string{};
 		}
 
-		// only call with files_mutex held
 		std::string get_cached_checksum(const std::filesystem::path& path)
 		{
 			std::error_code ec;
@@ -102,21 +100,77 @@ namespace tools
 			return entry.hash;
 		}
 
+		void gather_locals(const std::string& game_id, std::vector<local_tool>& locals,
+			std::vector<std::string>& wanted)
+		{
+			const auto appdata = utils::plutonium::get_appdata_path();
+
+			for (const auto& tool : registered_tools)
+			{
+				if (tool.game_id != game_id)
+				{
+					continue;
+				}
+
+				const auto path = appdata / tool.install_path;
+				const bool installed = utils::io::file_exists(path);
+
+				std::string hash;
+				if (installed)
+				{
+					hash = utils::b2::normalize_hash(get_cached_checksum(path));
+				}
+
+				// if it's installed what's on disk is what b2 needs to judge, not our baseline
+				wanted.push_back(utils::b2::normalize_hash(tool.hash));
+				if (!hash.empty())
+				{
+					wanted.push_back(hash);
+				}
+
+				locals.push_back({ &tool, installed, std::move(hash) });
+			}
+		}
+
+		std::vector<std::string> make_request(const std::vector<std::string>& wanted)
+		{
+			std::vector<std::string> to_send;
+
+			// what gets us the latest file
+			for (const auto& tool : registered_tools)
+			{
+				to_send.push_back(utils::b2::normalize_hash(tool.hash));
+			}
+
+			to_send.insert(to_send.end(), wanted.begin(), wanted.end());
+
+			std::ranges::sort(to_send);
+			const auto duplicates = std::ranges::unique(to_send);
+			to_send.erase(duplicates.begin(), duplicates.end());
+
+			return to_send;
+		}
+
+		void store_remote(const std::vector<std::string>& hashes)
+		{
+			const auto results = utils::b2::check(hashes);
+
+			const std::lock_guard lock(remote_mutex);
+
+			for (const auto& hash : hashes)
+			{
+				const auto it = results.find(hash);
+				remote_cache[hash] = it != results.end() ? it->second : utils::b2::check_result{};
+			}
+
+			last_remote_success = std::chrono::steady_clock::now();
+		}
+
 		void fetch_remote(std::vector<std::string> hashes)
 		{
 			try
 			{
-				const auto results = utils::b2::check(hashes);
-
-				const std::lock_guard lock(remote_mutex);
-
-				for (const auto& hash : hashes)
-				{
-					const auto it = results.find(hash);
-					remote_cache[hash] = it != results.end() ? it->second : utils::b2::check_result{};
-				}
-
-				last_remote_success = std::chrono::steady_clock::now();
+				store_remote(hashes);
 			}
 			catch ([[maybe_unused]] const std::exception& e)
 			{
@@ -140,7 +194,6 @@ namespace tools
 				return;
 			}
 
-			std::vector<std::string> to_send;
 			bool blocking = false;
 
 			{
@@ -165,20 +218,13 @@ namespace tools
 				}
 
 				blocking = missing;
-				for (const auto& tool : registered_tools)
-				{
-					to_send.push_back(utils::b2::normalize_hash(tool.hash));
-				}
-
-				to_send.insert(to_send.end(), wanted.begin(), wanted.end());
 			}
 
-			std::ranges::sort(to_send);
-			const auto duplicates = std::ranges::unique(to_send);
-			to_send.erase(duplicates.begin(), duplicates.end());
+			auto to_send = make_request(wanted);
 
 			if (blocking)
 			{
+				// captured by copy so to_send is still ours if run_task refuses
 				const auto started = overlay::run_task("CHECKING FOR UPDATES",
 					[to_send](const overlay::progress& progress)
 				{
@@ -254,12 +300,12 @@ namespace tools
 
 			utils::http::download_file(remote.download_url, temp,
 				[&](const size_t now, const size_t total)
-				{
-					return progress(
-						status,
-						total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f
-					);
-				});
+			{
+				return progress(
+					status,
+					total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f
+				);
+			});
 
 			if (progress.cancelled())
 			{
@@ -271,7 +317,7 @@ namespace tools
 			if (!utils::b2::verify_file(temp, remote.checksum))
 			{
 				std::filesystem::remove(temp, ec);
-				throw std::runtime_error("Downloaded file failed CRC32 verification");
+				throw std::runtime_error("Downloaded file failed hash verification");
 			}
 
 			const std::lock_guard files_lock(files_mutex);
@@ -326,36 +372,9 @@ namespace tools
 	{
 		const std::lock_guard files_lock(files_mutex);
 
-		const auto appdata = utils::plutonium::get_appdata_path();
-
 		std::vector<local_tool> locals;
 		std::vector<std::string> wanted;
-
-		for (const auto& tool : registered_tools)
-		{
-			if (tool.game_id != game_id)
-			{
-				continue;
-			}
-
-			const auto path = appdata / tool.install_path;
-			const bool installed = utils::io::file_exists(path);
-
-			std::string hash;
-			if (installed)
-			{
-				hash = utils::b2::normalize_hash(get_cached_checksum(path));
-			}
-
-			// if it's installed what's on disk is what b2 needs to judge, not our baseline
-			wanted.push_back(utils::b2::normalize_hash(tool.hash));
-			if (!hash.empty())
-			{
-				wanted.push_back(hash);
-			}
-
-			locals.push_back({ &tool, installed, std::move(hash) });
-		}
+		gather_locals(game_id, locals, wanted);
 
 		request_remote_refresh(wanted);
 
@@ -365,6 +384,7 @@ namespace tools
 		{
 			const auto latest = get_latest(*local.def);
 
+			// we need the baseline answer, and if the file is on disk, b2's answer about that exact hash
 			const bool missing_data = !latest ||
 				(local.installed && !local.hash.empty() && !get_check(local.hash));
 
@@ -389,7 +409,7 @@ namespace tools
 			}
 			else if (!latest || local.hash.empty())
 			{
-				// b2 hasn't answered (offline or still loading) or the file is unreadable, can't tell
+				// b2 hasn't answered (offline) or the file is unreadable, can't tell
 				status = state::ready;
 			}
 			else if (local.hash == utils::b2::normalize_hash(latest->checksum))
@@ -448,26 +468,81 @@ namespace tools
 		overlay::run_task(
 			std::format("DOWNLOADING {}", utils::string::to_upper(tool.name)),
 			[&tool, remote = *remote](const overlay::progress& progress)
+		{
+			try
 			{
-				try
-				{
-					install(tool, remote, progress);
-				}
-				catch (const std::exception& e)
-				{
-					if (progress.cancelled())
-					{
-						return;
-					}
-
-				#ifdef DEBUG
-					printf("Could not download %s: %s\n", tool.name.c_str(), e.what());
-				#endif
-
-					progress(std::format("Download failed: {}", e.what()), 0.0f);
-					progress.wait(5.0f);
-				}
+				install(tool, remote, progress);
 			}
-		);
+			catch (const std::exception& e)
+			{
+				if (progress.cancelled())
+				{
+					return;
+				}
+
+			#ifdef DEBUG
+				printf("Could not download %s: %s\n", tool.name.c_str(), e.what());
+			#endif
+
+				progress(std::format("Download failed: {}", e.what()), 0.0f);
+				progress.wait(5.0f);
+			}
+		});
+	}
+
+	void update_installed(const std::string& game_id, const overlay::progress& progress)
+	{
+		progress("Checking tools...", -1.0f);
+
+		// always ask b2 fresh on launch, the cache could be up to 10 minutes old
+		{
+			std::vector<local_tool> locals;
+			std::vector<std::string> wanted;
+
+			{
+				const std::lock_guard files_lock(files_mutex);
+				gather_locals(game_id, locals, wanted);
+			}
+
+			try
+			{
+				store_remote(make_request(wanted));
+			}
+			catch (...)
+			{
+				return; // couldn't reach b2, launch with what we have
+			}
+		}
+
+		for (const auto& info : get_tools(game_id))
+		{
+			if (progress.cancelled())
+			{
+				return;
+			}
+
+			// repair is left alone on purpose, it may be a custom or modified file
+			if (!info.installed || info.status != state::update_available)
+			{
+				continue;
+			}
+
+			const auto remote = get_latest(*info.def);
+			if (!remote)
+			{
+				continue;
+			}
+
+			try
+			{
+				install(*info.def, *remote, progress);
+			}
+			catch ([[maybe_unused]] const std::exception& e)
+			{
+			#ifdef DEBUG
+				printf("Could not update %s: %s\n", info.def->name.c_str(), e.what());
+			#endif
+			}
+		}
 	}
 }

@@ -92,8 +92,11 @@ namespace settings
 			auto* username = new text_setting("Username",
 				"The name that you appear as in-game", &config::info.username);
 
-			auto* cinematic = new toggle_setting("Startup cinematic",
+			auto* cinematic = new toggle_setting("Startup Cinematic",
 				"Play the Plutonium intro on start", &config::info.show_startup_cinematic);
+
+			auto* auto_updates = new toggle_setting("Automatic Tool Updates",
+				"Whether to update installed tools upon launch", &config::info.auto_patch_updates);
 
 			auto* appdata = new button_setting("Plutonium Install Folder",
 				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
@@ -101,11 +104,11 @@ namespace settings
 			// TODO: remove this after a bit of time.
 			auto* manual_migrate = new button_setting("Copy Plutonium Configs",
 				"If your configs were not copied over already, click this button", "COPY", []()
-				{
-					migrator::run();
-				});
+			{
+				migrator::run();
+			});
 
-			return { "settings", "SETTINGS", { username, cinematic, appdata, manual_migrate } };
+			return { "settings", "SETTINGS", { username, cinematic, auto_updates, appdata, manual_migrate } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
