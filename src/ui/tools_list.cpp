@@ -96,6 +96,13 @@ namespace tools_list
 				}
 				break;
 
+			case tools::state::repair_available:
+				if (draw_action_button("##repair", button_pos, "REPAIR"))
+				{
+					tools::download(tool);
+				}
+				break;
+
 			case tools::state::unavailable:
 				draw_status_text("UNAVAILABLE", right, name_y, grey);
 				break;

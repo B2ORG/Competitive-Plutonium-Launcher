@@ -309,13 +309,6 @@ namespace tools
 
 		const auto appdata = utils::plutonium::get_appdata_path();
 
-		struct local_tool
-		{
-			const tool* def;
-			bool installed;
-			std::string hash; // normalized hash of what is on disk, empty if not installed or unreadable
-		};
-
 		std::vector<local_tool> locals;
 		std::vector<std::string> wanted;
 
@@ -390,8 +383,7 @@ namespace tools
 			else
 			{
 				// b2 doesn't know this file (modified or custom), treat it as not installed so a download is offered
-				status = state::ready;
-				installed = false;
+				status = state::repair_available;
 			}
 
 			result.push_back({
@@ -399,7 +391,7 @@ namespace tools
 				status,
 				std::move(version),
 				installed
-				});
+			});
 		}
 
 		return result;

@@ -12,11 +12,19 @@ namespace tools
 		bool mandatory;
 	};
 
+	struct local_tool
+	{
+		const tool* def;
+		bool installed;
+		std::string hash; // normalized hash of what is on disk, empty if not installed or unreadable
+	};
+
 	enum class state
 	{
 		unavailable,
 		ready,
-		update_available
+		update_available,
+		repair_available
 	};
 
 	struct tool_info
