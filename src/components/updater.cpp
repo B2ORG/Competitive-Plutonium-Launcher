@@ -9,7 +9,7 @@
 #include <version.hpp>
 
 #define PLUTO_UPDATER_URL "https://cdn.plutoniummod.com/updater/oldstable/info.json"
-#define B2_UPDATER_URL "https://b2.wtf/api/pluto-oldstable/launcher"
+#define B2_UPDATER_URL "https://b2.wtf/api/pluto-oldstable/launcher/" GIT_REVISION_STR
 
 #undef GetObject
 
@@ -303,6 +303,13 @@ namespace updater
 
 			const auto remote_json = utils::http::http_get(B2_UPDATER_URL,
 				unknown_length(progress, "Checking for launcher updates..."));
+
+			// no update found
+			if (remote_json.empty())
+			{
+				return;
+			}
+
 			const std::unique_ptr<const self_cdn_info> cdn_info(parse_cdn_info(remote_json));
 
 			if (!cdn_info)

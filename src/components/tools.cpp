@@ -53,7 +53,22 @@ namespace tools
 				"storage\\t6\\raw\\scripts\\zm\\b2fr_nohud.gsc",
 				"Mandatory for First Rooms",
 				true
-			}
+			},
+
+			{
+				"t6", "T6-EE-Timer",
+				"0x8C524A1B",
+				"storage\\t6\\raw\\scripts\\zm\\t6ee.gsc",
+				"Easter Egg Speedrunning timer script",
+				false
+			},
+			{
+				"t6", "B2SONG",
+				"0xEDA4CEC2",
+				"storage\\t6\\raw\\scripts\\zm\\b2song.gsc",
+				"Song Speedrunning timer script",
+				false
+			},
 		};
 
 		constexpr auto remote_refresh_interval = std::chrono::minutes(10);

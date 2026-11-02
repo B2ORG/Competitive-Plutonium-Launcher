@@ -69,7 +69,7 @@ namespace migrator
 			{
 				copy_if_missing(old_appdata, new_appdata, relative);
 			}
-			catch (const std::filesystem::filesystem_error& e)
+			catch ([[maybe_unused]] const std::filesystem::filesystem_error& e)
 			{
 			#ifdef DEBUG
 				printf("Could not copy \"%s\": %s\n", relative.generic_string().c_str(), e.what());

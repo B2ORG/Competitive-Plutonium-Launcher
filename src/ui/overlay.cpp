@@ -214,7 +214,7 @@ namespace overlay
 			{
 				work(progress{});
 			}
-			catch (const std::exception& e)
+			catch ([[maybe_unused]] const std::exception& e)
 			{
 			#ifdef DEBUG
 				printf("Task failed: %s\n", e.what());

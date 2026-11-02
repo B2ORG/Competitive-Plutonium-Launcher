@@ -31,6 +31,15 @@ namespace tools_list
 		constexpr button_colors update_colors{ IM_COL32(59, 130, 246, 200), IM_COL32(88, 152, 255, 255) };
 		constexpr button_colors repair_colors{ IM_COL32(230, 150, 30, 200), IM_COL32(250, 175, 55, 255) };
 
+		constexpr auto scrollbar_width = 6.0f;
+		constexpr auto scrollbar_gap = 8.0f;
+		constexpr auto scrollbar_min_thumb = 24.0f;
+		constexpr auto scroll_speed = 40.0f;
+
+		constexpr auto scrollbar_track_color = IM_COL32(255, 255, 255, 18);
+		constexpr auto scrollbar_thumb_color = IM_COL32(255, 255, 255, 70);
+		constexpr auto scrollbar_thumb_hovered_color = IM_COL32(255, 255, 255, 120);
+
 		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label,
 			const button_colors& colors)
 		{
@@ -53,10 +62,10 @@ namespace tools_list
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
 		}
 
-		void draw_row(const tools::tool_info& info, const ImVec2 pos)
+		void draw_row(const tools::tool_info& info, const ImVec2 pos, const float width)
 		{
 			const auto& tool = *info.def;
-			const auto right = pos.x + row_width - 5.0f;
+			const auto right = pos.x + width - 5.0f;
 			const auto name_y = pos.y + 23.0f;
 			auto description_color = IM_COL32(150, 150, 150, 255);
 
@@ -132,13 +141,82 @@ namespace tools_list
 			return;
 		}
 
+		// reset scroll when switching games
+		static launcher::game* last_game{};
+		static float scroll = 0.0f;
+		if (last_game != game)
+		{
+			last_game = game;
+			scroll = 0.0f;
+		}
+
 		const auto rows_height = row_height * static_cast<float>(tools.size());
 
-		const ImVec2 min{ origin.x + size.x - panel_margin - panel_width, origin.y + panel_margin };
-		const ImVec2 max{ min.x + panel_width, min.y + header_height + rows_height + panel_padding * 0.5f };
+		// panel can't be taller than the window (minus margins)
+		const auto max_view_height = std::max(row_height,
+			size.y - panel_margin * 2.0f - header_height - panel_padding * 0.5f);
+		const auto view_height = std::min(rows_height, max_view_height);
+		const auto max_scroll = std::max(0.0f, rows_height - view_height);
+		const auto scrollable = max_scroll > 0.0f;
 
-		draw::rect_filled(min, max, panel_color, panel_rounding);
-		draw::rect(min, max, title_bar::border_color, 1.0f, panel_rounding);
+		const auto content_width = panel_width - panel_padding * 2.0f
+			- (scrollable ? scrollbar_width + scrollbar_gap : 0.0f);
+
+		const ImVec2 min{ origin.x + size.x - panel_margin - panel_width, origin.y + panel_margin };
+		const ImVec2 max{ min.x + panel_width, min.y + header_height + view_height + panel_padding * 0.5f };
+
+		const ImVec2 rows_min{ min.x, min.y + header_height };
+		const ImVec2 rows_max{ max.x, rows_min.y + view_height };
+
+		// mouse wheel
+		if (scrollable && ImGui::IsMouseHoveringRect(min, max))
+		{
+			scroll -= ImGui::GetIO().MouseWheel * scroll_speed;
+		}
+
+		// scrollbar geometry + dragging
+		const ImVec2 track_min{ max.x - panel_padding - scrollbar_width, rows_min.y };
+		const ImVec2 track_max{ track_min.x + scrollbar_width, rows_max.y };
+
+		auto thumb_hovered = false;
+		if (scrollable)
+		{
+			const auto thumb_height = std::max(scrollbar_min_thumb,
+				view_height * view_height / rows_height);
+			const auto travel = view_height - thumb_height;
+
+			// wider invisible hit area so the thin bar is easy to grab
+			ImGui::SetCursorScreenPos({ track_min.x - 4.0f, track_min.y });
+			ImGui::InvisibleButton("##scrollbar", { scrollbar_width + 8.0f, view_height });
+
+			thumb_hovered = ImGui::IsItemHovered() || ImGui::IsItemActive();
+
+			if (ImGui::IsItemActive() && travel > 0.0f)
+			{
+				scroll += ImGui::GetIO().MouseDelta.y * (max_scroll / travel);
+			}
+
+			scroll = std::clamp(scroll, 0.0f, max_scroll);
+
+			const auto thumb_y = track_min.y + (scroll / max_scroll) * travel;
+			const ImVec2 thumb_min{ track_min.x, thumb_y };
+			const ImVec2 thumb_max{ track_max.x, thumb_y + thumb_height };
+
+			draw::rect_filled(min, max, panel_color, panel_rounding);
+			draw::rect(min, max, title_bar::border_color, 1.0f, panel_rounding);
+
+			draw::rect_filled(track_min, track_max, scrollbar_track_color, scrollbar_width * 0.5f);
+			draw::rect_filled(thumb_min, thumb_max,
+				thumb_hovered ? scrollbar_thumb_hovered_color : scrollbar_thumb_color,
+				scrollbar_width * 0.5f);
+		}
+		else
+		{
+			scroll = 0.0f;
+
+			draw::rect_filled(min, max, panel_color, panel_rounding);
+			draw::rect(min, max, title_bar::border_color, 1.0f, panel_rounding);
+		}
 
 		draw::text_centered_y(fonts::font_type::bold, 14.0f,
 			min.x + panel_padding, min.y + header_height * 0.5f, grey, "AVAILABLE TOOLS");
@@ -146,25 +224,40 @@ namespace tools_list
 		draw::rect_filled({ min.x + panel_padding, min.y + header_height - 1.0f },
 			{ max.x - panel_padding, min.y + header_height }, separator_color);
 
+		// rows are clipped to the visible area (also clips button hit-testing)
+		ImGui::PushClipRect(rows_min, rows_max, true);
+		ImGui::GetForegroundDrawList()->PushClipRect(rows_min, rows_max, true);
+		ImGui::GetBackgroundDrawList()->PushClipRect(rows_min, rows_max, true);
+
 		ImGui::PushID("tools");
 
 		for (size_t i = 0; i < tools.size(); ++i)
 		{
 			const ImVec2 row_pos{ min.x + panel_padding,
-				min.y + header_height + row_height * static_cast<float>(i) };
+				rows_min.y + row_height * static_cast<float>(i) - scroll };
+
+			// skip rows fully outside the view
+			if (row_pos.y + row_height < rows_min.y || row_pos.y > rows_max.y)
+			{
+				continue;
+			}
 
 			ImGui::PushID(static_cast<int>(i));
-			draw_row(tools[i], row_pos);
+			draw_row(tools[i], row_pos, content_width);
 			ImGui::PopID();
 
 			// no separator after the last row
 			if (i + 1 < tools.size())
 			{
 				draw::rect_filled({ row_pos.x, row_pos.y + row_height - 1.0f },
-					{ row_pos.x + row_width, row_pos.y + row_height }, separator_color);
+					{ row_pos.x + content_width, row_pos.y + row_height }, separator_color);
 			}
 		}
 
 		ImGui::PopID();
+
+		ImGui::GetBackgroundDrawList()->PopClipRect();
+		ImGui::GetForegroundDrawList()->PopClipRect();
+		ImGui::PopClipRect();
 	}
 }
