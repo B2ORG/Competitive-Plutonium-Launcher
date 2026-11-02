@@ -8,10 +8,6 @@ Launcher that downloads a specific version of Plutonium that is strictly designe
 2. Use this to run the game from now on.
 
 ## Planned Features
-- Tools:
-    - Add tool ruling, some patches must be exclusive with each other, such as B2OP can not mix with B2FR and vice-versa, B2 patches can not mix with T6-EE-Timer either, however T6-EE-Timer can have an optional plugin installed alongside it, everything in this tool group must be uninstalled when installing B2 patches.
-    - Add ability to download zip files, such as the Strat Tester mod by 5and5.
-
 - Settings:
     - Games: Option to download dxvk's `d3d9.dll` to install folder.
     - Prompt the user to set/edit their in-game name on first start.

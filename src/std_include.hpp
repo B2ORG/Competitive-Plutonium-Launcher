@@ -80,6 +80,8 @@
 #include <backends/imgui_impl_win32.h>
 #include <backends/imgui_impl_dx9.h>
 
+#include <zlib.h>
+
 // stuff we'll need
 #include <utils/io.hpp>
 #include <utils/nt.hpp>

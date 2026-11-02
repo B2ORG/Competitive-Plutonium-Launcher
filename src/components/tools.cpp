@@ -4,8 +4,9 @@
 #include "tools.hpp"
 
 #include <utils/b2.hpp>
-#include <utils/crc32.hpp>
+#include <utils/zip.hpp>
 #include <utils/http.hpp>
+#include <utils/crc32.hpp>
 #include <utils/plutonium.hpp>
 
 namespace tools
@@ -14,60 +15,103 @@ namespace tools
 	{
 		const std::vector<tool> registered_tools
 		{
-			// waw
+			// t4
 			{
-				"t4", "WAW Community Patch",
-				"0xCE09B2AF",
-				"storage\\t4\\raw\\scripts\\sp\\waw-community-patch.gsc",
-				"Mandatory for every category",
-				true
+				.id = "t4_patch",
+				.game_id = "t4",
+				.name = "WAW Community Patch",
+				.hash = "0xCE09B2AF",
+				.install_path = "storage\\t4\\raw\\scripts\\sp\\waw-community-patch.gsc",
+				.description = "Mandatory for every category",
+				.mandatory = true
 			},
 
-			// bo1
+			// t5
 			{
-				"t5", "Competitive T5 Plugin",
-				"0x171C983A",
-				"plugins\\ct5.dll",
-				"Quality of life plugin that offers in-game timers & more",
-				false
+				.id = "t5_ct5",
+				.game_id = "t5",
+				.name = "Competitive T5 Plugin",
+				.hash = "0x171C983A",
+				.install_path = "plugins\\ct5.dll",
+				.description = "Quality of life plugin that offers in-game timers & more",
+				.mandatory = false
+			},
+			{
+				.id = "t5_strat_tester",
+				.game_id = "t5",
+				.name = "BO1-StratTester",
+				.hash = "0xCCEDD012",
+				.install_path = "storage\\t5\\StratTester.zip",
+				.description = "Strat testing mod by 5and5",
+				.mandatory = false,
+				.extract_path = "storage\\t5\\mods"
 			},
 
-			// bo2
+			// t6 hrs
 			{
-				"t6", "B2OP",
-				"0x012C7252",
-				"storage\\t6\\raw\\scripts\\zm\\b2op-plutonium.gsc",
-				"Mandatory for all High Round related categories",
-				true
+				.id = "t6_b2op",
+				.game_id = "t6",
+				.name = "B2OP",
+				.hash = "0x012C7252",
+				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2op-plutonium.gsc",
+				.description = "Mandatory for all High Round related categories",
+				.mandatory = true,
+				.group = "t6_scripts"
 			},
 			{
-				"t6", "B2FR (HUD)",
-				"0x719331B2",
-				"storage\\t6\\raw\\scripts\\zm\\b2fr_hud.gsc",
-				"Mandatory for First Rooms",
-				true
+				.id = "t6_b2fr_hud",
+				.game_id = "t6",
+				.name = "B2FR (HUD)",
+				.hash = "0x719331B2",
+				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2fr_hud.gsc",
+				.description = "Mandatory for First Rooms",
+				.mandatory = true,
+				.group = "t6_scripts"
 			},
 			{
-				"t6", "B2FR (No HUD)",
-				"0x2EDFFA96",
-				"storage\\t6\\raw\\scripts\\zm\\b2fr_nohud.gsc",
-				"Mandatory for First Rooms",
-				true
+				.id = "t6_b2fr_nohud",
+				.game_id = "t6",
+				.name = "B2FR (No HUD)",
+				.hash = "0x2EDFFA96",
+				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2fr_nohud.gsc",
+				.description = "Mandatory for First Rooms",
+				.mandatory = true,
+				.group = "t6_scripts"
 			},
 
+			// t6 ees
 			{
-				"t6", "T6-EE-Timer",
-				"0x8C524A1B",
-				"storage\\t6\\raw\\scripts\\zm\\t6ee.gsc",
-				"Easter Egg Speedrunning timer script",
-				false
+				.id = "t6_ee_timer",
+				.game_id = "t6",
+				.name = "T6-EE-Timer",
+				.hash = "0x8C524A1B",
+				.install_path = "storage\\t6\\raw\\scripts\\zm\\t6ee.gsc",
+				.description = "Easter Egg Speedrunning timer script",
+				.mandatory = false,
+				.group = "t6_scripts"
 			},
 			{
-				"t6", "B2SONG",
-				"0xEDA4CEC2",
-				"storage\\t6\\raw\\scripts\\zm\\b2song.gsc",
-				"Song Speedrunning timer script",
-				false
+				.id = "t6_ee_plugin",
+				.game_id = "t6",
+				.name = "T6-EE-Timer Plugin",
+				.hash = "0xF0CF6860",
+				.install_path = "plugins\\T6EE_Plugin.dll",
+				.description = "Optional timer script plugin for LiveSplit integration",
+				.mandatory = false,
+				.group = "t6_scripts",
+				.compatible_with = { "t6_ee_timer" }
+			},
+
+			// t6 songs
+			{
+				.id = "t6_b2song",
+				.game_id = "t6",
+				.name = "B2SONG",
+				.hash = "0xEDA4CEC2",
+				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2song.gsc",
+				.description = "Song Speedrunning timer script",
+				.mandatory = false,
+				.group = "t6_scripts"
 			},
 		};
 
@@ -76,14 +120,90 @@ namespace tools
 
 		std::mutex download_mutex;
 		std::mutex files_mutex;
-
 		std::mutex remote_mutex;
+
 		std::unordered_map<std::string, utils::b2::check_result> remote_cache;
 		std::chrono::steady_clock::time_point last_remote_success{};
 		std::chrono::steady_clock::time_point last_remote_failure{};
 		std::atomic_bool remote_in_flight{ false };
 
 		std::unordered_map<std::string, local_checksum> local_cache;
+
+		bool is_plugin(const tool& tool)
+		{
+			return !tool.install_path.empty() &&
+				*tool.install_path.begin() == "plugins";
+		}
+
+		bool is_archive(const tool& tool)
+		{
+			return !tool.extract_path.empty();
+		}
+
+		bool conflicts(const tool& a, const tool& b)
+		{
+			if (&a == &b)
+			{
+				return false;
+			}
+
+			// only one plugin at a time
+			if (is_plugin(a) && is_plugin(b))
+			{
+				return true;
+			}
+
+			if (a.game_id != b.game_id || a.group.empty() || a.group != b.group)
+			{
+				return false;
+			}
+
+			const auto lists = [](const tool& x, const tool& y)
+			{
+				return std::ranges::find(x.compatible_with, y.id) != x.compatible_with.end();
+			};
+
+			return !lists(a, b) && !lists(b, a);
+		}
+
+		bool is_installed(const tool& tool)
+		{
+			const auto appdata = utils::plutonium::get_appdata_path();
+
+			if (!utils::io::file_exists(appdata / tool.install_path))
+			{
+				return false;
+			}
+
+			std::error_code ec;
+			return !is_archive(tool) || std::filesystem::is_directory(appdata / tool.extract_path, ec);
+		}
+
+		// no locking, callers decide
+		void remove_tool(const tool& tool)
+		{
+			const auto appdata = utils::plutonium::get_appdata_path();
+
+			std::error_code ec;
+			std::filesystem::remove(appdata / tool.install_path, ec);
+
+			if (is_archive(tool))
+			{
+				ec.clear();
+				std::filesystem::remove_all(appdata / tool.extract_path, ec);
+			}
+		}
+
+		void remove_conflicts(const tool& installed)
+		{
+			for (const auto& other : registered_tools)
+			{
+				if (conflicts(installed, other))
+				{
+					remove_tool(other);
+				}
+			}
+		}
 
 		std::string get_checksum(const std::filesystem::path& path)
 		{
@@ -128,7 +248,7 @@ namespace tools
 				}
 
 				const auto path = appdata / tool.install_path;
-				const bool installed = utils::io::file_exists(path);
+				const bool installed = is_installed(tool);
 
 				std::string hash;
 				if (installed)
@@ -204,6 +324,11 @@ namespace tools
 
 		void request_remote_refresh(const std::vector<std::string>& wanted)
 		{
+			if (wanted.empty())
+			{
+				return;
+			}
+
 			if (remote_in_flight.exchange(true))
 			{
 				return;
@@ -292,6 +417,69 @@ namespace tools
 			};
 		}
 
+		std::filesystem::path extract_to_staging(const tool& tool, const std::filesystem::path& zip,
+			const overlay::progress& progress)
+		{
+			auto staging = utils::plutonium::get_appdata_path() / tool.extract_path;
+			staging += ".extract";
+
+			std::error_code ec;
+			std::filesystem::remove_all(staging, ec);
+			std::filesystem::create_directories(staging);
+
+			try
+			{
+				const auto status = std::format("Extracting {}...", tool.name);
+				utils::zip::extract(zip, staging, [&](const size_t now, const size_t total)
+					{
+						return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
+					});
+			}
+			catch (...)
+			{
+				std::filesystem::remove_all(staging, ec);
+				throw;
+			}
+
+			return staging;
+		}
+
+		// the old folder is wiped, but only once the new one is ready to take its place
+		void replace_directory(const std::filesystem::path& staging, const std::filesystem::path& target)
+		{
+			std::filesystem::create_directories(target.parent_path());
+
+			auto old = target;
+			old += ".old";
+
+			std::error_code ec;
+			std::filesystem::remove_all(old, ec);
+
+			const bool had_existing = std::filesystem::exists(target, ec);
+			if (had_existing)
+			{
+				std::filesystem::rename(target, old);
+			}
+
+			try
+			{
+				std::filesystem::rename(staging, target);
+			}
+			catch (...)
+			{
+				if (had_existing)
+				{
+					ec.clear();
+					std::filesystem::rename(old, target, ec);
+				}
+
+				throw;
+			}
+
+			ec.clear();
+			std::filesystem::remove_all(old, ec);
+		}
+
 		void install(const tool& tool, const remote_info& remote, const overlay::progress& progress)
 		{
 			const std::lock_guard download_lock(download_mutex);
@@ -335,7 +523,45 @@ namespace tools
 				throw std::runtime_error("Downloaded file failed hash verification");
 			}
 
+			// zips are extracted before anything on disk is touched, so a bad zip leaves the current install alone
+			std::filesystem::path staging;
+			if (is_archive(tool))
+			{
+				try
+				{
+					staging = extract_to_staging(tool, temp, progress);
+				}
+				catch (...)
+				{
+					std::filesystem::remove(temp, ec);
+					throw;
+				}
+
+				if (progress.cancelled())
+				{
+					std::filesystem::remove_all(staging, ec);
+					std::filesystem::remove(temp, ec);
+					return;
+				}
+			}
+
 			const std::lock_guard files_lock(files_mutex);
+
+			// folder first: if the zip swap below fails the hash still mismatches and the update is offered again
+			if (is_archive(tool))
+			{
+				try
+				{
+					replace_directory(staging, appdata / tool.extract_path);
+				}
+				catch (...)
+				{
+					std::filesystem::remove_all(staging, ec);
+					std::filesystem::remove(temp, ec);
+					throw;
+				}
+			}
+
 			const bool had_existing_file = utils::io::file_exists(destination);
 
 			std::filesystem::remove(backup, ec);
@@ -363,23 +589,7 @@ namespace tools
 
 			std::filesystem::remove(backup, ec);
 
-			// t6 specific rule: no patches can mix, they are exclusive to one another
-			if (tool.game_id == "t6")
-			{
-				for (const auto& other : registered_tools)
-				{
-					if (other.game_id != tool.game_id ||
-						other.install_path == tool.install_path)
-					{
-						continue;
-					}
-
-					const auto other_path = appdata / other.install_path;
-
-					ec.clear();
-					std::filesystem::remove(other_path, ec);
-				}
-			}
+			remove_conflicts(tool);
 		}
 	}
 
@@ -463,13 +673,8 @@ namespace tools
 
 	void uninstall(const tool& tool)
 	{
-		const auto& appdata = utils::plutonium::get_appdata_path();
-		const auto& path = appdata / tool.install_path;
-
-		if (utils::io::file_exists(path))
-		{
-			utils::io::remove_file(path);
-		}
+		const std::lock_guard files_lock(files_mutex);
+		remove_tool(tool);
 	}
 
 	void download(const tool& tool)
@@ -519,13 +724,16 @@ namespace tools
 				gather_locals(game_id, locals, wanted);
 			}
 
-			try
+			if (!wanted.empty())
 			{
-				store_remote(make_request(wanted));
-			}
-			catch (...)
-			{
-				return; // couldn't reach b2, launch with what we have
+				try
+				{
+					store_remote(make_request(wanted));
+				}
+				catch (...)
+				{
+					return; // couldn't reach b2, launch with what we have
+				}
 			}
 		}
 
