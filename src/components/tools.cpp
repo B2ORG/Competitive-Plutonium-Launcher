@@ -166,6 +166,127 @@ namespace tools
 			return !lists(a, b) && !lists(b, a);
 		}
 
+		std::filesystem::path get_manifest_path(const tool& tool)
+		{
+			auto path = utils::plutonium::get_appdata_path() / tool.install_path;
+			path += ".manifest";
+			return path;
+		}
+
+		// never trust the manifest to stay inside the extract folder
+		bool is_safe_relative(const std::filesystem::path& path)
+		{
+			if (path.empty() || path.is_absolute() || path.has_root_name())
+			{
+				return false;
+			}
+
+			return std::ranges::none_of(path, [](const std::filesystem::path& part)
+			{
+				return part == "..";
+			});
+		}
+
+		std::vector<std::filesystem::path> list_files(const std::filesystem::path& root)
+		{
+			std::vector<std::filesystem::path> files;
+
+			std::error_code ec;
+			for (std::filesystem::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec))
+			{
+				if (it->is_regular_file(ec))
+				{
+					files.push_back(std::filesystem::relative(it->path(), root));
+				}
+			}
+
+			return files;
+		}
+
+		void write_manifest(const tool& tool, const std::vector<std::filesystem::path>& files)
+		{
+			std::ofstream out(get_manifest_path(tool), std::ios::trunc);
+
+			for (const auto& file : files)
+			{
+				out << file.generic_string() << '\n';
+			}
+		}
+
+		std::vector<std::filesystem::path> read_manifest(const tool& tool)
+		{
+			std::vector<std::filesystem::path> files;
+
+			std::ifstream in(get_manifest_path(tool));
+			std::string line;
+
+			while (std::getline(in, line))
+			{
+				if (!line.empty() && line.back() == '\r')
+				{
+					line.pop_back();
+				}
+
+				const std::filesystem::path path(line);
+				if (is_safe_relative(path))
+				{
+					files.push_back(path);
+				}
+			}
+
+			return files;
+		}
+
+		void remove_extracted(const tool& tool)
+		{
+			const auto root = utils::plutonium::get_appdata_path() / tool.extract_path;
+
+			std::error_code ec;
+			for (const auto& rel : read_manifest(tool))
+			{
+				const auto file = root / rel;
+				std::filesystem::remove(file, ec);
+
+				for (auto dir = file.parent_path(); dir != root && dir.has_relative_path(); dir = dir.parent_path())
+				{
+					ec.clear();
+					if (!std::filesystem::remove(dir, ec) || ec)
+					{
+						break;
+					}
+				}
+			}
+
+			ec.clear();
+			std::filesystem::remove(get_manifest_path(tool), ec);
+		}
+
+		void merge_directory(const std::filesystem::path& staging, const std::filesystem::path& target,
+			const std::vector<std::filesystem::path>& files)
+		{
+			for (const auto& rel : files)
+			{
+				const auto source = staging / rel;
+				const auto destination = target / rel;
+
+				std::filesystem::create_directories(destination.parent_path());
+
+				std::error_code ec;
+				std::filesystem::remove(destination, ec);
+
+				ec.clear();
+				std::filesystem::rename(source, destination, ec);
+
+				if (ec)
+				{
+					std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing);
+				}
+			}
+
+			std::error_code ec;
+			std::filesystem::remove_all(staging, ec);
+		}
+
 		bool is_installed(const tool& tool)
 		{
 			const auto appdata = utils::plutonium::get_appdata_path();
@@ -175,8 +296,7 @@ namespace tools
 				return false;
 			}
 
-			std::error_code ec;
-			return !is_archive(tool) || std::filesystem::is_directory(appdata / tool.extract_path, ec);
+			return !is_archive(tool) || utils::io::file_exists(get_manifest_path(tool));
 		}
 
 		// no locking, callers decide
@@ -184,14 +304,13 @@ namespace tools
 		{
 			const auto appdata = utils::plutonium::get_appdata_path();
 
-			std::error_code ec;
-			std::filesystem::remove(appdata / tool.install_path, ec);
-
 			if (is_archive(tool))
 			{
-				ec.clear();
-				std::filesystem::remove_all(appdata / tool.extract_path, ec);
+				remove_extracted(tool);
 			}
+
+			std::error_code ec;
+			std::filesystem::remove(appdata / tool.install_path, ec);
 		}
 
 		void remove_conflicts(const tool& installed)
@@ -431,9 +550,9 @@ namespace tools
 			{
 				const auto status = std::format("Extracting {}...", tool.name);
 				utils::zip::extract(zip, staging, [&](const size_t now, const size_t total)
-					{
-						return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
-					});
+				{
+					return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
+				});
 			}
 			catch (...)
 			{
@@ -442,42 +561,6 @@ namespace tools
 			}
 
 			return staging;
-		}
-
-		// the old folder is wiped, but only once the new one is ready to take its place
-		void replace_directory(const std::filesystem::path& staging, const std::filesystem::path& target)
-		{
-			std::filesystem::create_directories(target.parent_path());
-
-			auto old = target;
-			old += ".old";
-
-			std::error_code ec;
-			std::filesystem::remove_all(old, ec);
-
-			const bool had_existing = std::filesystem::exists(target, ec);
-			if (had_existing)
-			{
-				std::filesystem::rename(target, old);
-			}
-
-			try
-			{
-				std::filesystem::rename(staging, target);
-			}
-			catch (...)
-			{
-				if (had_existing)
-				{
-					ec.clear();
-					std::filesystem::rename(old, target, ec);
-				}
-
-				throw;
-			}
-
-			ec.clear();
-			std::filesystem::remove_all(old, ec);
 		}
 
 		void install(const tool& tool, const remote_info& remote, const overlay::progress& progress)
@@ -525,14 +608,17 @@ namespace tools
 
 			// zips are extracted before anything on disk is touched, so a bad zip leaves the current install alone
 			std::filesystem::path staging;
+			std::vector<std::filesystem::path> extracted;
 			if (is_archive(tool))
 			{
 				try
 				{
 					staging = extract_to_staging(tool, temp, progress);
+					extracted = list_files(staging);
 				}
 				catch (...)
 				{
+					std::filesystem::remove_all(staging, ec);
 					std::filesystem::remove(temp, ec);
 					throw;
 				}
@@ -552,7 +638,9 @@ namespace tools
 			{
 				try
 				{
-					replace_directory(staging, appdata / tool.extract_path);
+					remove_extracted(tool);
+					merge_directory(staging, appdata / tool.extract_path, extracted);
+					write_manifest(tool, extracted);
 				}
 				catch (...)
 				{
