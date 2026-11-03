@@ -61,7 +61,14 @@ namespace updater
 			}
 
 			// old launcher files
-			if (name.starts_with("launcher/"))
+			if (name.starts_with("launcher/")
+				|| name == "bin/plutonium-launcher-win32.exe"
+				|| name == "bin/steam_api64.dll"
+				|| name == "bin/AppCore.dll"
+				|| name == "bin/WebCore.dll"
+				|| name == "bin/VibeCheck.exe"
+				|| name == "bin/Ultralight.dll"
+				|| name == "bin/UltralightCore.dll")
 			{
 				return true;
 			}
