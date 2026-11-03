@@ -134,7 +134,7 @@ namespace bootstrapper
 		const auto online = launcher::get()->online_;
 		const auto settings = config::get_game_settings(game->id);
 
-		overlay::run_task(std::format("LAUNCHING {}", utils::string::to_upper(name)), [=](const overlay::progress& progress)
+		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
 		{
 			try
 			{
@@ -151,7 +151,7 @@ namespace bootstrapper
 
 					if (config::info.auto_patch_updates)
 					{
-						tools::update_installed(game_id, progress);
+						tools::check_tools_for_updates(game_id, progress);
 					}
 
 					if (progress.cancelled())

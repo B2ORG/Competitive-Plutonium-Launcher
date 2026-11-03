@@ -1,18 +1,49 @@
 #pragma once
 
 #include "ui/overlay.hpp"
+#include <utils/b2.hpp>
 
 namespace tools
 {
+	class remote_storage
+	{
+		using clock = std::chrono::steady_clock;
+
+	public:
+		std::optional<utils::b2::check_result> get(const std::string& hash) const;
+		bool in_flight() const;
+
+		void refresh(const std::vector<std::string>& wanted);
+		void check(const std::vector<std::string>& hashes);
+
+	private:
+		static constexpr auto refresh_time = 10min;
+		static constexpr auto retry_time = 30s;
+
+		void fetch(const std::vector<std::string>& hashes, bool rethrow = false);
+
+	private:
+		mutable std::mutex mutex_;
+		std::condition_variable condition_;
+
+		std::unordered_map<std::string, utils::b2::check_result> cache_;
+
+		clock::time_point last_success_{};
+		clock::time_point last_failure_{};
+
+		bool in_flight_ = false;
+	};
+
 	struct tool
 	{
 		std::string id;
 		std::string game_id;
 		std::string name;
-		std::string hash; // current hashes, we send it to b2 to trick this thing into installing it
+		std::string hash;
 		std::filesystem::path install_path;
 		std::string description;
-		bool mandatory;
+
+		bool mandatory = false;
 
 		std::string group;
 		std::vector<std::string> compatible_with;
@@ -22,9 +53,9 @@ namespace tools
 
 	struct local_tool
 	{
-		const tool* def;
-		bool installed;
-		std::string hash; // normalized hash of what is on disk, empty if not installed or unreadable
+		const tool* def = nullptr;
+		bool installed = false;
+		std::string hash;
 	};
 
 	enum class state
@@ -38,10 +69,10 @@ namespace tools
 
 	struct tool_info
 	{
-		const tool* def;
-		state status;
+		const tool* def = nullptr;
+		state status = state::unavailable;
 		std::string version;
-		bool installed;
+		bool installed = false;
 	};
 
 	struct remote_info
@@ -49,18 +80,15 @@ namespace tools
 		std::string checksum;
 		std::string version;
 		std::string download_url;
-		bool update_available = false;
-	};
-
-	struct local_checksum
-	{
-		std::filesystem::file_time_type modified;
-		std::uintmax_t size;
-		std::string hash;
 	};
 
 	std::vector<tool_info> get_tools(const std::string& game_id);
-	void uninstall(const tool& tool);
+
+	void uninstall(const tool& t);
 	void download(const tool& t);
-	void update_installed(const std::string& game_id, const overlay::progress& progress);
+
+	void check_tools_for_updates(
+		const std::string& game_id,
+		const overlay::progress& progress
+	);
 }

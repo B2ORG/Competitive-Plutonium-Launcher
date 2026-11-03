@@ -262,7 +262,7 @@ namespace overlay
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 0.0f, 0.0f });
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 
-		constexpr ImGuiWindowFlags flags =
+		constexpr auto flags =
 			ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
 			ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings;
 

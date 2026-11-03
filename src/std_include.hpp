@@ -39,6 +39,8 @@
 #include <shobjidl.h>
 #include <wrl/client.h>
 
+using namespace std::chrono_literals;
+
 #ifdef max
 #undef max
 #endif
