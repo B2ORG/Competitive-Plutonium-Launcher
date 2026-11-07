@@ -60,6 +60,14 @@ namespace updater
 				return true;
 			}
 
+			// mp files
+			if (name == "games/t4mp.exe"
+				|| name == "games/t5mp.exe"
+				|| name == "games/t6mp.exe")
+			{
+				return true;
+			}
+
 			// old launcher files
 			if (name.starts_with("launcher/")
 				|| name == "bin/plutonium-launcher-win32.exe"
