@@ -61,14 +61,14 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "Plutonium Compatibility Fix"
-            VALUE "FileDescription", "Plutonium Compatibility Fix"
+            VALUE "CompanyName", "Competitive Plutonium Launcher"
+            VALUE "FileDescription", "Competitive Plutonium Launcher"
             VALUE "FileVersion", "1.0.0.0"
-            VALUE "InternalName", "pluto-fix"
+            VALUE "InternalName", "competitive-pluto-launcher"
             VALUE "LegalCopyright", "None"
-            VALUE "Info", "https://gitlab.com/EvelynYuki/Pluto-Compatibility-Fix"
-            VALUE "OriginalFilename", "pluto-fix.exe"
-            VALUE "ProductName", "pluto-fix"
+            VALUE "Info", "https://gitlab.com/EvelynYuki/Competitive-Pluto-Launcher"
+            VALUE "OriginalFilename", "competitive-pluto-launcher.exe"
+            VALUE "ProductName", "competitive-pluto-launcher"
             VALUE "ProductVersion", "1.0.0.0"
         END
     END

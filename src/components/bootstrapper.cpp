@@ -138,6 +138,7 @@ namespace bootstrapper
 		{
 			try
 			{
+			#ifndef DEBUG
 				if (online)
 				{
 					restore_name(); // updater will need to know the original name
@@ -159,6 +160,7 @@ namespace bootstrapper
 						return;
 					}
 				}
+			#endif
 
 				progress(std::format("Starting {}...", name), -1.0f);
 
