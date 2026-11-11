@@ -98,6 +98,9 @@ namespace settings
 			auto* auto_updates = new toggle_setting("Automatic Tool Updates",
 				"Whether to update installed tools upon launch", &config::info.auto_patch_updates);
 
+			auto* close_on_launch = new toggle_setting("Close on Launch",
+				"Whether or not to close when the game opens", &config::info.close_on_launch);
+
 			auto* appdata = new button_setting("Plutonium Install Folder",
 				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
 
@@ -108,7 +111,7 @@ namespace settings
 				migrator::run();
 			});
 
-			return { "settings", "SETTINGS", { username, cinematic, auto_updates, appdata, manual_migrate } };
+			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch, appdata, manual_migrate } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)

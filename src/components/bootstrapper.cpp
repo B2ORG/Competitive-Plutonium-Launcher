@@ -182,6 +182,12 @@ namespace bootstrapper
 				}
 
 				progress.wait(3.0f); // linger after launch
+
+				if (config::info.close_on_launch)
+				{
+					config::save();
+					std::exit(0);
+				}
 			}
 			catch (const std::exception& e)
 			{
