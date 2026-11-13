@@ -69,30 +69,110 @@ namespace utils::http
 
 			return std::string(buffer.begin(), buffer.end());
 		}
+
+		int abort_probe_if_done(void* userdata, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
+		{
+			return static_cast<const std::atomic<bool>*>(userdata)->load() ? 1 : 0;
+		}
+
+		bool probe_connectivity(const char* url, const std::atomic<bool>& done)
+		{
+			CURL* curl = curl_easy_init();
+			if (!curl)
+			{
+				printf("http: connectivity check: curl_easy_init failed (curl_global_init missing?)\n");
+				return false;
+			}
+
+			char error[CURL_ERROR_SIZE]{};
+
+			curl_easy_setopt(curl, CURLOPT_URL, url);
+			curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
+			curl_easy_setopt(curl, CURLOPT_USERAGENT, "plutonium-launcher");
+			curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 5L);
+			curl_easy_setopt(curl, CURLOPT_TIMEOUT, 8L);
+			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+			curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L); // we're running on worker threads
+			curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, error);
+			curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+			curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION, abort_probe_if_done);
+			curl_easy_setopt(curl, CURLOPT_XFERINFODATA, &done);
+
+			const auto result = curl_easy_perform(curl);
+
+			long status_code = 0;
+			double connect_time = 0.0;
+			curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status_code);
+			curl_easy_getinfo(curl, CURLINFO_CONNECT_TIME, &connect_time);
+			curl_easy_cleanup(curl);
+
+			const auto reached = result == CURLE_OK || connect_time > 0.0;
+
+			if (result != CURLE_ABORTED_BY_CALLBACK)
+			{
+				printf("http: connectivity check %s: %s (curl %d: %s, http %ld, connected after %.2fs%s%s)\n",
+					url, reached ? "reachable" : "FAILED",
+					static_cast<int>(result), curl_easy_strerror(result), status_code, connect_time,
+					error[0] ? ", " : "", error);
+			}
+
+			return reached;
+		}
+
+		bool probe_all(const std::vector<const char*>& urls)
+		{
+			std::atomic<bool> online{ false };
+			std::vector<std::thread> threads;
+
+			for (const auto* url : urls)
+			{
+				threads.emplace_back([&online, url]
+				{
+					if (probe_connectivity(url, online))
+					{
+						online = true;
+					}
+				});
+			}
+
+			for (auto& thread : threads)
+			{
+				thread.join();
+			}
+
+			return online;
+		}
 	}
 
 	bool has_internet_connection()
 	{
-		CURL* curl = curl_easy_init();
-		if (!curl)
+		const std::vector<const char*> urls{
+			"https://cdn.plutoniummod.com/updater/oldstable/info.json",
+			"https://b2.wtf/",
+			"https://cp.cloudflare.com/generate_204",
+			"https://connectivitycheck.gstatic.com/generate_204",
+		};
+
+		constexpr auto attempts = 2;
+
+		for (auto attempt = 1; attempt <= attempts; ++attempt)
 		{
-			return false;
+			if (probe_all(urls))
+			{
+				return true;
+			}
+
+			printf("http: no connectivity (attempt %d/%d)\n", attempt, attempts);
+
+			if (attempt < attempts)
+			{
+				std::this_thread::sleep_for(std::chrono::seconds(1));
+			}
 		}
 
-		curl_easy_setopt(curl, CURLOPT_URL, "https://cp.cloudflare.com/");
-		curl_easy_setopt(curl, CURLOPT_NOBODY, 1L);
-		curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 2L);
-		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 3L);
-		curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-
-		const auto result = curl_easy_perform(curl);
-
-		long status_code = 0;
-		curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status_code);
-		curl_easy_cleanup(curl);
-
-		return result == CURLE_OK && status_code >= 200 && status_code < 400;
+		return false;
 	}
+
 
 	std::string http_get(const std::string& url, const progress_callback& progress)
 	{
