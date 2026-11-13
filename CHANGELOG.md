@@ -1,3 +1,6 @@
+## r86 - November 13th, 2026
+- Added more debugging prints.
+
 ## r82 - November 13th, 2026
 - Will now ignore multiplayer binaries and other redundant files from Plutonium update checking.
 - Increased text input limits to 512 characters.
