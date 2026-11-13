@@ -125,6 +125,16 @@ namespace launcher
 
 	bool launcher::on_startup() const
 	{
+		if (!config::load())
+		{
+			config::save();
+		}
+
+		if (config::info.show_debug_console)
+		{
+			open_console();
+		}
+
 		get()->online_ = utils::http::has_internet_connection();
 		printf("Launcher is %s.\n", get()->online_ ? "online" : "offline");
 
@@ -137,16 +147,6 @@ namespace launcher
 			});
 		}
 	#endif
-
-		if (!config::load())
-		{
-			config::save();
-		}
-
-		if (config::info.show_debug_console)
-		{
-			open_console();
-		}
 
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
