@@ -112,6 +112,7 @@ namespace updater
 
 				if (should_ignore(file.name))
 				{
+					printf("updater: ignoring %s\n", file.name.c_str());
 					continue;
 				}
 
