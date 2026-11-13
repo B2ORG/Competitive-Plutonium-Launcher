@@ -25,6 +25,10 @@ namespace settings
 		constexpr auto control_height = 36.0f;
 		constexpr auto control_rounding = 6.0f;
 
+		constexpr auto scrollbar_size = 8.0f;
+		constexpr auto scrollbar_gap = 6.0f;
+
+		bool reset_scroll = false;
 		bool open = false;
 		bool change_made = false;
 		int opened_frame = 0;
@@ -163,10 +167,25 @@ namespace settings
 		{
 			ImGui::SetCursorScreenPos(pos);
 
-			constexpr auto flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground;
+			constexpr auto flags = ImGuiWindowFlags_NoBackground;
+			const ImVec2 child_size{ size.x + scrollbar_size + scrollbar_gap, size.y };
 
-			if (ImGui::BeginChild("##setting_entries", size, false, flags))
+			ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, scrollbar_size);
+			ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, scrollbar_size * 0.5f);
+
+			ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, IM_COL32(255, 255, 255, 18));
+			ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, IM_COL32(255, 255, 255, 70));
+			ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, IM_COL32(255, 255, 255, 120));
+			ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, IM_COL32(255, 255, 255, 160));
+
+			if (ImGui::BeginChild("##setting_entries", child_size, false, flags))
 			{
+				if (reset_scroll)
+				{
+					ImGui::SetScrollY(0.0f);
+					reset_scroll = false;
+				}
+
 				const auto origin = ImGui::GetCursorScreenPos();
 				const auto settings_count = page.settings.size();
 
@@ -194,6 +213,9 @@ namespace settings
 			}
 
 			ImGui::EndChild();
+
+			ImGui::PopStyleColor(4);
+			ImGui::PopStyleVar(2);
 		}
 
 		bool draw_header(const ImVec2 popup_min)
@@ -378,6 +400,7 @@ namespace settings
 		save_config();
 		page = get_settings_page();
 		open = true;
+		reset_scroll = true;
 		opened_frame = ImGui::GetFrameCount();
 	}
 
@@ -386,6 +409,7 @@ namespace settings
 		save_config();
 		page = get_game_page(game);
 		open = true;
+		reset_scroll = true;
 		opened_frame = ImGui::GetFrameCount();
 	}
 
