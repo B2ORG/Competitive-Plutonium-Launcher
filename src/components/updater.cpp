@@ -38,12 +38,43 @@ namespace updater
 
 		bool verify_file(const std::filesystem::path& path, const std::string& expected_hash)
 		{
-			if (!std::filesystem::exists(path))
+			std::error_code ec;
+			const auto exists = std::filesystem::exists(path, ec);
+
+			if (ec)
 			{
+				printf("updater: could not stat \"%s\": %s\n",
+					path.generic_string().c_str(), ec.message().c_str());
 				return false;
 			}
 
-			return SHA1::from_file(path) == expected_hash;
+			if (!exists)
+			{
+				printf("updater: missing on disk: \"%s\"\n", path.generic_string().c_str());
+				return false;
+			}
+
+			std::string actual_hash;
+
+			try
+			{
+				actual_hash = SHA1::from_file(path);
+			}
+			catch (const std::exception& e)
+			{
+				// file locked by another process / no permission / read error
+				printf("updater: could not hash \"%s\": %s\n", path.generic_string().c_str(), e.what());
+				throw;
+			}
+
+			if (actual_hash != expected_hash)
+			{
+				printf("updater: hash mismatch: \"%s\" (local %s, expected %s)\n",
+					path.generic_string().c_str(), actual_hash.c_str(), expected_hash.c_str());
+				return false;
+			}
+
+			return true;
 		}
 	}
 
@@ -91,32 +122,79 @@ namespace updater
 
 			if (doc.HasParseError())
 			{
+				printf("updater: cdn json parse error (code %d) at offset %zu\n",
+					static_cast<int>(doc.GetParseError()), doc.GetErrorOffset());
+				printf("updater: response started with: %.200s\n", data.c_str());
 				throw std::runtime_error("Invalid JSON received from cdn.plutoniummod.com");
 			}
 
 			if (!doc.IsObject())
 			{
+				printf("updater: cdn json is not an object, response started with: %.200s\n", data.c_str());
 				throw std::runtime_error("Updater response is not an object");
 			}
 
-			pluto_cdn_info info;
-			info.product = doc["product"].GetString();
-			info.revision = doc["revision"].GetUint();
-			info.base_url = doc["baseUrl"].GetString();
+			// rapidjson asserts/crashes on missing keys, so check them and say which one is bad
+			const auto require = [&](const rapidjson::Value& obj, const char* key, const char* type) -> const rapidjson::Value&
+				{
+					if (!obj.IsObject() || !obj.HasMember(key))
+					{
+						printf("updater: cdn json is missing \"%s\"\n", key);
+						throw std::runtime_error(std::format("Updater response is missing \"{}\"", key));
+					}
 
-			for (auto& f : doc["files"].GetArray())
+					const auto& value = obj[key];
+					const auto valid = !std::strcmp(type, "string") ? value.IsString()
+						: !std::strcmp(type, "uint") ? value.IsUint()
+						: value.IsArray();
+
+					if (!valid)
+					{
+						printf("updater: cdn json \"%s\" has the wrong type (expected %s)\n", key, type);
+						throw std::runtime_error(std::format("Updater response has a bad \"{}\"", key));
+					}
+
+					return value;
+				};
+
+			pluto_cdn_info info;
+			info.product = require(doc, "product", "string").GetString();
+			info.revision = require(doc, "revision", "uint").GetUint();
+			info.base_url = require(doc, "baseUrl", "string").GetString();
+
+			const auto& files = require(doc, "files", "array");
+
+			size_t ignored = 0;
+
+			for (const auto& f : files.GetArray())
 			{
 				file_info file;
-				file.name = f["name"].GetString();
-				file.hash = f["hash"].GetString();
+				file.name = require(f, "name", "string").GetString();
+				file.hash = require(f, "hash", "string").GetString();
 
 				if (should_ignore(file.name))
 				{
 					printf("updater: ignoring %s\n", file.name.c_str());
+					++ignored;
 					continue;
 				}
 
 				info.files.push_back(std::move(file));
+			}
+
+			printf("updater: cdn info: product \"%s\", revision %u, base url \"%s\"\n",
+				info.product.c_str(), info.revision, info.base_url.c_str());
+			printf("updater: cdn lists %zu files (%zu kept, %zu ignored)\n",
+				static_cast<size_t>(files.Size()), info.files.size(), ignored);
+
+			if (info.files.empty())
+			{
+				printf("updater: WARNING: no files left after filtering, nothing will ever be updated\n");
+			}
+
+			if (info.base_url.empty())
+			{
+				printf("updater: WARNING: base url is empty, downloads will fail\n");
 			}
 
 			return info;
@@ -126,8 +204,36 @@ namespace updater
 		{
 			const auto base_path = utils::plutonium::get_appdata_path();
 
-			const auto remote_json = utils::http::http_get(PLUTO_UPDATER_URL,
-				unknown_length(progress, "Checking for updates..."));
+			printf("updater: starting plutonium update check\n");
+			printf("updater: base path: \"%s\" (exists: %s)\n", base_path.generic_string().c_str(),
+				std::filesystem::exists(base_path) ? "yes" : "NO");
+			printf("updater: info url: %s\n", PLUTO_UPDATER_URL);
+
+			std::string remote_json;
+
+			try
+			{
+				remote_json = utils::http::http_get(PLUTO_UPDATER_URL,
+					unknown_length(progress, "Checking for updates..."));
+			}
+			catch (const std::exception& e)
+			{
+				printf("updater: failed to fetch update info: %s\n", e.what());
+				throw;
+			}
+			catch (...)
+			{
+				printf("updater: failed to fetch update info (unknown exception)\n");
+				throw;
+			}
+
+			printf("updater: received %zu bytes of update info\n", remote_json.size());
+
+			if (remote_json.empty())
+			{
+				printf("updater: WARNING: empty response from cdn (offline? blocked? cdn down?)\n");
+			}
+
 			const auto remote_info = pluto::parse_cdn_info(remote_json);
 
 			printf("Searching \"%ws\" for updates...\n", base_path.c_str());
@@ -147,6 +253,8 @@ namespace updater
 
 				if (!report(progress, std::format("Verifying {}", file.name), static_cast<float>(i) / total))
 				{
+					printf("updater: cancelled while verifying (at %s, file %zu/%zu)\n",
+						file.name.c_str(), i + 1, remote_info.files.size());
 					return;
 				}
 
@@ -156,27 +264,88 @@ namespace updater
 				}
 			}
 
+			printf("updater: verified %zu files, %zu outdated/missing\n",
+				remote_info.files.size(), outdated.size());
+
+			size_t succeeded = 0;
+			size_t failed = 0;
+
 			for (size_t i = 0; i < outdated.size(); ++i)
 			{
 				const auto& file = *outdated[i];
 				const auto status = std::format("Updating {} ({}/{})", file.name, i + 1, outdated.size());
+				const auto url = remote_info.base_url + file.hash;
+				const auto destination = base_path / file.name;
 
 				printf("Updating \"%s\"\n", file.name.c_str());
+				printf("updater: download %zu/%zu: %s -> \"%s\"\n", i + 1, outdated.size(),
+					url.c_str(), destination.generic_string().c_str());
 
 				// the bar covers all the files, each one fills its own share of it
 				const auto file_progress = [&](const size_t now, const size_t size)
-				{
-					const auto part = size ? static_cast<float>(now) / static_cast<float>(size) : 0.0f;
-					return report(progress, status, (static_cast<float>(i) + part) / static_cast<float>(outdated.size()));
-				};
+					{
+						const auto part = size ? static_cast<float>(now) / static_cast<float>(size) : 0.0f;
+						return report(progress, status, (static_cast<float>(i) + part) / static_cast<float>(outdated.size()));
+					};
 
 				if (!report(progress, status, static_cast<float>(i) / static_cast<float>(outdated.size())))
 				{
+					printf("updater: cancelled before downloading \"%s\"\n", file.name.c_str());
 					return;
 				}
 
-				utils::http::download_file(remote_info.base_url + file.hash, base_path / file.name, file_progress);
+				try
+				{
+					utils::http::download_file(url, destination, file_progress);
+				}
+				catch (const std::exception& e)
+				{
+					printf("updater: download of \"%s\" threw: %s\n", file.name.c_str(), e.what());
+					++failed;
+					printf("updater: aborting update (%zu ok, %zu failed, %zu not attempted)\n",
+						succeeded, failed, outdated.size() - i - 1);
+					throw;
+				}
+				catch (...)
+				{
+					printf("updater: download of \"%s\" threw an unknown exception\n", file.name.c_str());
+					throw;
+				}
+
+				// download_file doesn't tell us if it worked, so check the result ourselves
+				std::error_code ec;
+				const auto exists = std::filesystem::exists(destination, ec);
+
+				if (ec || !exists)
+				{
+					printf("updater: WARNING: \"%s\" is not on disk after download%s%s\n",
+						file.name.c_str(), ec ? ": " : "", ec ? ec.message().c_str() : "");
+					++failed;
+					continue;
+				}
+
+				const auto disk_size = std::filesystem::file_size(destination, ec);
+				printf("updater: downloaded \"%s\" (%ju bytes)\n", file.name.c_str(),
+					static_cast<uintmax_t>(ec ? 0 : disk_size));
+
+				if (ec || disk_size == 0)
+				{
+					printf("updater: WARNING: \"%s\" is empty after download\n", file.name.c_str());
+				}
+
+				if (!verify_file(destination, file.hash))
+				{
+					printf("updater: WARNING: \"%s\" still doesn't match the cdn hash after download\n",
+						file.name.c_str());
+					++failed;
+					continue;
+				}
+
+				++succeeded;
 			}
+
+			printf("updater: done: %zu downloaded ok, %zu failed, %zu already up to date\n",
+				succeeded, failed, remote_info.files.size() - outdated.size());
 
 			printf(outdated.empty() ? "No updates found...\n" : "Plutonium update finished...\n");
 		}
@@ -191,21 +360,21 @@ namespace updater
 			const auto new_path = with_suffix(path, ".new");
 
 			const auto discard_download = [&]
-			{
-				if (utils::io::file_exists(new_path))
 				{
-					utils::io::remove_file(new_path);
-				}
-			};
+					if (utils::io::file_exists(new_path))
+					{
+						utils::io::remove_file(new_path);
+					}
+				};
 
 			try
 			{
 				const auto status = std::string{ "Downloading launcher update" };
 
 				utils::http::download_file(info->url, new_path, [&](const size_t now, const size_t size)
-				{
-					return report(progress, status, size ? static_cast<float>(now) / static_cast<float>(size) : -1.0f);
-				});
+					{
+						return report(progress, status, size ? static_cast<float>(now) / static_cast<float>(size) : -1.0f);
+					});
 			}
 			catch (...)
 			{

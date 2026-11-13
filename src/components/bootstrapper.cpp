@@ -30,7 +30,13 @@ namespace bootstrapper
 
 			if (std::filesystem::exists(path))
 			{
+				printf("bootstrapper: renaming \"%s\" -> \"%s\"\n",
+					path.generic_string().c_str(), new_path.generic_string().c_str());
 				std::filesystem::rename(path, new_path);
+			}
+			else
+			{
+				printf("bootstrapper: cannot rename, \"%s\" does not exist\n", path.generic_string().c_str());
 			}
 		}
 
@@ -75,6 +81,8 @@ namespace bootstrapper
 
 	void restore_name()
 	{
+		auto found = false;
+
 		for (const auto& game : launcher::get()->get_supported_games())
 		{
 			const auto path = get_bin_path() / game->vanilla_binary_name;
@@ -82,9 +90,17 @@ namespace bootstrapper
 			if (utils::io::file_exists(path))
 			{
 				const auto new_path = get_bin_path() / ORIGINAL_BOOTSTRAPPER_NAME;
+				printf("bootstrapper: restoring \"%s\" -> \"%s\"\n",
+					path.generic_string().c_str(), new_path.generic_string().c_str());
 				std::filesystem::rename(path, new_path);
+				found = true;
 				break;
 			}
+		}
+
+		if (!found)
+		{
+			printf("bootstrapper: no renamed bootstrapper found, nothing to restore\n");
 		}
 	}
 
@@ -128,72 +144,86 @@ namespace bootstrapper
 		const auto settings = config::get_game_settings(game->id);
 
 		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
-		{
-			try
 			{
-			#ifndef DEBUG
-				if (online)
+				try
 				{
-					restore_name(); // updater will need to know the original name
-					updater::pluto::run(progress);
-
-					// the launcher is closing
-					if (progress.cancelled())
+#ifndef DEBUG
+					if (online)
 					{
+						printf("bootstrapper: online, running plutonium updater\n");
+						restore_name(); // updater will need to know the original name
+						updater::pluto::run(progress);
+
+						// the launcher is closing
+						if (progress.cancelled())
+						{
+							printf("bootstrapper: cancelled after plutonium updater\n");
+							return;
+						}
+
+						if (config::info.auto_patch_updates)
+						{
+							tools::check_tools_for_updates(game_id, progress);
+						}
+						else
+						{
+							printf("bootstrapper: auto_patch_updates is off, skipping tool updates\n");
+						}
+
+						if (progress.cancelled())
+						{
+							printf("bootstrapper: cancelled after tool updates\n");
+							return;
+						}
+					}
+					else
+					{
+						printf("bootstrapper: launcher is OFFLINE, skipping plutonium + tool updates\n");
+					}
+#else
+					printf("bootstrapper: DEBUG build, skipping plutonium + tool updates\n");
+#endif
+
+					progress(std::format("Starting {}...", name), -1.0f);
+
+					if (settings.compatibility_mode)
+					{
+						rename_bin(vanilla_binary_name);
+					}
+
+					const auto bin_dir = get_bin_path();
+					const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
+						? vanilla_binary_name
+						: ORIGINAL_BOOTSTRAPPER_NAME);
+
+					if (!launch(bootstrapper_path, settings, binary_name, username))
+					{
+						progress("Could not start the game", 0.0f);
+						progress.wait(10.0f);
 						return;
 					}
 
-					if (config::info.auto_patch_updates)
-					{
-						tools::check_tools_for_updates(game_id, progress);
-					}
+					progress.wait(3.0f); // linger after launch
 
+					if (config::info.close_on_launch)
+					{
+						config::save();
+						std::exit(0);
+					}
+				}
+				catch (const std::exception& e)
+				{
 					if (progress.cancelled())
 					{
+						printf("bootstrapper: exception after cancel (ignored): %s\n", e.what());
 						return;
 					}
-				}
-			#endif
 
-				progress(std::format("Starting {}...", name), -1.0f);
-
-				if (settings.compatibility_mode)
-				{
-					rename_bin(vanilla_binary_name);
-				}
-
-				const auto bin_dir = get_bin_path();
-				const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
-					? vanilla_binary_name
-					: ORIGINAL_BOOTSTRAPPER_NAME);
-
-				if (!launch(bootstrapper_path, settings, binary_name, username))
-				{
-					progress("Could not start the game", 0.0f);
+					printf("Launch failed: %s\n", e.what());
+					progress(std::format("Launch failed: {}", e.what()), 0.0f);
 					progress.wait(10.0f);
-					return;
 				}
-
-				progress.wait(3.0f); // linger after launch
-
-				if (config::info.close_on_launch)
-				{
-					config::save();
-					std::exit(0);
-				}
-			}
-			catch (const std::exception& e)
-			{
-				if (progress.cancelled())
-				{
-					return;
-				}
-
-				printf("Launch failed: %s\n", e.what());
-				progress(std::format("Launch failed: {}", e.what()), 0.0f);
-				progress.wait(10.0f);
-			}
-		},
-		{ .accent = color });
+			},
+			{ .accent = color });
 	}
 }
