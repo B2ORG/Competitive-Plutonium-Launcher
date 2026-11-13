@@ -126,6 +126,7 @@ namespace launcher
 	bool launcher::on_startup() const
 	{
 		get()->online_ = utils::http::has_internet_connection();
+		printf("Launcher is %s.\n", get()->online_ ? "online" : "offline");
 
 	#ifndef DEBUG
 		if (get()->online_)
