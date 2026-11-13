@@ -145,9 +145,7 @@ namespace utils::b2
 			{ "Content-Type: application/json", "Accept: application/json" }
 		);
 
-	#ifdef DEBUG
-		printf("b2: %s\n", response.c_str());
-	#endif
+		printf("b2 response: %s\n", response.c_str());
 
 		rapidjson::Document parsed;
 		parsed.Parse(response.c_str());

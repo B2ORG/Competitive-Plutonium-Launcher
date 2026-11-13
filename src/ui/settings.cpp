@@ -101,6 +101,9 @@ namespace settings
 			auto* close_on_launch = new toggle_setting("Close on Launch",
 				"Whether or not to close when the game opens", &config::info.close_on_launch);
 
+			auto* debug_console = new toggle_setting("Debug Console",
+				"Next time you start the launcher, it will open the debug console", &config::info.show_debug_console);
+
 			auto* appdata = new button_setting("Plutonium Install Folder",
 				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
 
@@ -111,7 +114,8 @@ namespace settings
 				migrator::run();
 			});
 
-			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch, appdata, manual_migrate } };
+			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
+				appdata, manual_migrate, debug_console } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)

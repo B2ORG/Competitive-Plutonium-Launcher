@@ -49,7 +49,6 @@ namespace launcher
 
 	namespace
 	{
-	#ifdef DEBUG
 		void open_console()
 		{
 			if (!AllocConsole())
@@ -65,7 +64,6 @@ namespace launcher
 			std::ios::sync_with_stdio(true);
 			std::cout.clear(); std::cerr.clear(); std::cin.clear();
 		}
-	#endif
 
 		void draw()
 		{
@@ -127,10 +125,6 @@ namespace launcher
 
 	bool launcher::on_startup() const
 	{
-	#ifdef DEBUG
-		open_console();
-	#endif
-
 		get()->online_ = utils::http::has_internet_connection();
 
 	#ifndef DEBUG
@@ -146,6 +140,11 @@ namespace launcher
 		if (!config::load())
 		{
 			config::save();
+		}
+
+		if (config::info.show_debug_console)
+		{
+			open_console();
 		}
 
 		// set last game played (technically selected) from the config

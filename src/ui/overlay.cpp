@@ -216,15 +216,11 @@ namespace overlay
 			}
 			catch ([[maybe_unused]] const std::exception& e)
 			{
-			#ifdef DEBUG
 				printf("Task failed: %s\n", e.what());
-			#endif
 			}
 			catch (...)
 			{
-			#ifdef DEBUG
 				printf("Task \"%s\" failed.\n", title.c_str());
-			#endif
 			}
 
 			state().busy = false;

@@ -722,7 +722,6 @@ namespace tools
 
 			this->condition_.notify_all();
 
-		#ifdef DEBUG
 			try
 			{
 				std::rethrow_exception(error);
@@ -735,7 +734,6 @@ namespace tools
 			{
 				printf("Could not check b2 for tool updates\n");
 			}
-		#endif
 
 			if (rethrow)
 			{
@@ -858,10 +856,8 @@ namespace tools
 					return;
 				}
 
-			#ifdef DEBUG
 				printf("Could not download %s: %s\n",
 					definition->name.c_str(), e.what());
-			#endif
 
 				progress(
 					std::format("Download failed: {}", e.what()),
@@ -925,9 +921,7 @@ namespace tools
 			}
 			catch (const std::exception& e)
 			{
-			#ifdef DEBUG
 				printf("Could not update %s: %s\n", info.def->name.c_str(), e.what());
-			#endif
 			}
 		}
 	}

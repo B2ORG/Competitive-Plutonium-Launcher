@@ -52,9 +52,7 @@ namespace bootstrapper
 				settings.additional_args
 			);
 
-		#ifdef DEBUG
 			printf("Command: %s\n", launch_cmd.c_str());
-		#endif
 
 			STARTUPINFO si{};
 			PROCESS_INFORMATION pi{};
@@ -64,10 +62,7 @@ namespace bootstrapper
 				working_dir_str.c_str(),
 				&si, &pi))
 			{
-			#ifdef DEBUG
 				printf("Failed to start the game (error %lu)\n", GetLastError());
-			#endif
-
 				return false;
 			}
 
@@ -111,9 +106,7 @@ namespace bootstrapper
 				const auto steam_path =
 					library / "steamapps" / "common" / game->steam_folder_name;
 
-			#ifdef DEBUG
 				printf("Steam folder: %s\n", steam_path.generic_string().c_str());
-			#endif
 
 				if (utils::io::directory_exists(steam_path))
 				{
@@ -196,10 +189,7 @@ namespace bootstrapper
 					return;
 				}
 
-			#ifdef DEBUG
 				printf("Launch failed: %s\n", e.what());
-			#endif
-
 				progress(std::format("Launch failed: {}", e.what()), 0.0f);
 				progress.wait(10.0f);
 			}
