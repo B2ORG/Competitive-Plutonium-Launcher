@@ -1,3 +1,6 @@
+## r91 - November 24th, 2026
+- Started enforcing HTTPS properly.
+
 ## r89 - November 13th, 2026
 - Improved online check.
 
