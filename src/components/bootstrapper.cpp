@@ -3,6 +3,7 @@
 #include "bootstrapper.hpp"
 #include "updater.hpp"
 #include "tools.hpp"
+#include "steam_shortcuts.hpp"
 
 #include "ui/game_page.hpp"
 #include "ui/overlay.hpp"
@@ -128,6 +129,10 @@ namespace bootstrapper
 				{
 					game_settings.install_path = steam_path.generic_string();
 					config::save();
+					if (game_settings.steam_shortcut)
+					{
+						steam_shortcuts::sync();
+					}
 					break;
 				}
 			}
