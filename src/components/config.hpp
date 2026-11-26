@@ -6,8 +6,9 @@ namespace config
 	{
 		std::string id, install_path, additional_args;
 		bool compatibility_mode = false;
+		bool steam_shortcut = false;
 
-		JS_OBJ(id, install_path, additional_args, compatibility_mode);
+		JS_OBJ(id, install_path, additional_args, compatibility_mode, steam_shortcut);
 	};
 
 	struct user_config
