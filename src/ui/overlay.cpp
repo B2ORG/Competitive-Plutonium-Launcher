@@ -26,8 +26,8 @@ namespace overlay
 		{
 			std::mutex mutex;
 			std::string status;
+			float fraction = -1.0f;
 
-			std::atomic<float> fraction{ -1.0f };
 			std::atomic<bool> busy{ false };
 			std::atomic<bool> cancel{ false };
 			std::thread worker;
@@ -36,13 +36,13 @@ namespace overlay
 			ImU32 accent{};
 			float show_after{};
 			clock::time_point started{};
-			float shown = 0.0f;
 		};
 
-		shared_state& state()
+		shared_state& state(task_slot slot)
 		{
-			static auto* instance = new shared_state;
-			return *instance;
+			static auto* foreground = new shared_state;
+			static auto* background = new shared_state;
+			return slot == task_slot::foreground ? *foreground : *background;
 		}
 
 		std::string fit_end(const std::string& text, const float size, const float max_width)
@@ -62,7 +62,7 @@ namespace overlay
 			return std::format("{}...", head);
 		}
 
-		void draw_bar(shared_state& s, const ImVec2 min, const ImVec2 max, const float fraction)
+		void draw_bar(const ImU32 accent, const ImVec2 min, const ImVec2 max, const float fraction)
 		{
 			const auto width = max.x - min.x;
 			const auto rounding = bar_height * 0.5f;
@@ -71,12 +71,10 @@ namespace overlay
 
 			if (fraction >= 0.0f)
 			{
-				s.shown = std::clamp(fraction, 0.0f, 1.0f);
-
-				const auto fill = std::round(width * s.shown);
+				const auto fill = std::round(width * std::clamp(fraction, 0.0f, 1.0f));
 				if (fill > 0.0f)
 				{
-					draw::rect_filled(min, { min.x + fill, max.y }, s.accent, rounding);
+					draw::rect_filled(min, { min.x + fill, max.y }, accent, rounding);
 				}
 
 				return;
@@ -91,8 +89,35 @@ namespace overlay
 
 			if (to > from)
 			{
-				draw::rect_filled({ min.x + width * from, min.y }, { min.x + width * to, max.y }, s.accent, rounding);
+				draw::rect_filled({ min.x + width * from, min.y }, { min.x + width * to, max.y }, accent, rounding);
 			}
+		}
+
+		void draw_progress(shared_state& s, const ImVec2 pos, const float width, const float bar_y)
+		{
+			std::string status;
+			float fraction;
+			{
+				std::lock_guard lock(s.mutex);
+				status = s.status;
+				fraction = s.fraction;
+			}
+
+			const auto percent = fraction >= 0.0f
+				? std::format("{}%", static_cast<int>(std::clamp(fraction, 0.0f, 1.0f) * 100.0f))
+				: std::string{};
+			const auto percent_width = draw::text_size(fonts::font_type::regular, 16.0f, percent).x;
+
+			draw::text(fonts::font_type::regular, 16.0f, pos, status_color,
+				fit_end(status, 16.0f, width - percent_width - 16.0f));
+
+			if (!percent.empty())
+			{
+				draw::text(fonts::font_type::regular, 16.0f,
+					{ pos.x + width - percent_width, pos.y }, IM_COL32_WHITE, percent);
+			}
+
+			draw_bar(s.accent, { pos.x, bar_y }, { pos.x + width, bar_y + bar_height }, fraction);
 		}
 
 		void draw_popup(shared_state& s)
@@ -112,55 +137,28 @@ namespace overlay
 			draw::rect_filled(popup_min, popup_max, popup_color, popup_rounding);
 			draw::rect(popup_min, popup_max, title_bar::border_color, 1.0f, popup_rounding);
 
-			std::string status;
-			{
-				std::lock_guard lock(s.mutex);
-				status = s.status;
-			}
-
-			const auto fraction = s.fraction.load();
 			const auto x = popup_min.x + popup_padding;
 			const auto inner_width = popup_width - popup_padding * 2.0f;
 
 			draw::text(fonts::font_type::bold, 24.0f, { x, popup_min.y + popup_padding }, IM_COL32_WHITE, s.title);
 
-			// status on the left, percent on the right
 			const auto status_y = popup_min.y + popup_padding + 24.0f + 10.0f;
-			const auto percent = fraction >= 0.0f
-				? std::format("{}%", static_cast<int>(std::clamp(fraction, 0.0f, 1.0f) * 100.0f))
-				: std::string{};
-			const auto percent_width = draw::text_size(fonts::font_type::regular, 16.0f, percent).x;
-
-			draw::text(fonts::font_type::regular, 16.0f, { x, status_y }, status_color,
-				fit_end(status, 16.0f, inner_width - percent_width - 16.0f));
-
-			if (!percent.empty())
-			{
-				draw::text(fonts::font_type::regular, 16.0f,
-					{ x + inner_width - percent_width, status_y }, IM_COL32_WHITE, percent);
-			}
-
-			const ImVec2 bar_min{ x, popup_max.y - popup_padding - bar_height };
-			draw_bar(s, bar_min, { bar_min.x + inner_width, bar_min.y + bar_height }, fraction);
+			draw_progress(s, { x, status_y }, inner_width, popup_max.y - popup_padding - bar_height);
 		}
 	}
 
 	bool progress::operator()(const std::string& status, const float fraction) const
 	{
-		auto& s = state();
-
-		{
-			std::lock_guard lock(s.mutex);
-			s.status = status;
-		}
-
+		auto& s = state(slot_);
+		std::lock_guard lock(s.mutex);
+		s.status = status;
 		s.fraction = fraction;
 		return !s.cancel;
 	}
 
 	bool progress::cancelled() const
 	{
-		return state().cancel;
+		return state(slot_).cancel;
 	}
 
 	bool progress::wait(const float seconds) const
@@ -169,7 +167,7 @@ namespace overlay
 
 		while (clock::now() < end)
 		{
-			if (state().cancel)
+			if (cancelled())
 			{
 				return false;
 			}
@@ -177,12 +175,12 @@ namespace overlay
 			std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		}
 
-		return !state().cancel;
+		return !cancelled();
 	}
 
 	bool run_task(std::string title, std::function<void(const progress&)> work, const options& opts)
 	{
-		auto& s = state();
+		auto& s = state(opts.slot);
 
 		if (s.busy)
 		{
@@ -194,49 +192,61 @@ namespace overlay
 			s.worker.join();
 		}
 
-		{
-			std::lock_guard lock(s.mutex);
-			s.status.clear();
-		}
-
+		s.status = opts.slot == task_slot::background ? title : std::string{};
 		s.title = std::move(title);
 		s.accent = opts.accent;
 		s.show_after = opts.show_after;
 		s.started = clock::now();
-		s.shown = 0.0f;
 		s.fraction = -1.0f;
 		s.cancel = false;
 		s.busy = true;
 
-		s.worker = std::thread([work = std::move(work), title]
+		try
 		{
-			try
+			s.worker = std::thread([&s, slot = opts.slot, work = std::move(work)]
 			{
-				work(progress{});
-			}
-			catch ([[maybe_unused]] const std::exception& e)
-			{
-				printf("Task failed: %s\n", e.what());
-			}
-			catch (...)
-			{
-				printf("Task \"%s\" failed.\n", title.c_str());
-			}
+				try
+				{
+					work(progress{ slot });
+				}
+				catch (const std::exception& e)
+				{
+					printf("Task \"%s\" failed: %s\n", s.title.c_str(), e.what());
+				}
+				catch (...)
+				{
+					printf("Task \"%s\" failed.\n", s.title.c_str());
+				}
 
-			state().busy = false;
-		});
+				s.busy = false;
+			});
+		}
+		catch (...)
+		{
+			s.busy = false;
+			throw;
+		}
 
 		return true;
 	}
 
-	bool busy()
+	bool busy(task_slot slot)
 	{
-		return state().busy;
+		return state(slot).busy;
+	}
+
+	void draw_background(const ImVec2 position, const float width)
+	{
+		auto& s = state(task_slot::background);
+		if (s.busy && width > 0.0f)
+		{
+			draw_progress(s, position, width, position.y + 23.0f);
+		}
 	}
 
 	void draw()
 	{
-		auto& s = state();
+		auto& s = state(task_slot::foreground);
 
 		if (!s.busy)
 		{
@@ -273,12 +283,17 @@ namespace overlay
 
 	void shutdown()
 	{
-		auto& s = state();
+		auto& foreground = state(task_slot::foreground);
+		auto& background = state(task_slot::background);
+		foreground.cancel = true;
+		background.cancel = true;
 
-		s.cancel = true;
-		if (s.worker.joinable())
+		for (auto* task : { &foreground, &background })
 		{
-			s.worker.join();
+			if (task->worker.joinable())
+			{
+				task->worker.join();
+			}
 		}
 	}
 }
