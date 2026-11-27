@@ -5,6 +5,7 @@
 
 #include "components/window.hpp"
 #include "components/migrator.hpp"
+#include "components/steam_shortcuts.hpp"
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
@@ -82,6 +83,7 @@ namespace settings
 			}
 
 			config::save();
+			steam_shortcuts::sync();
 			change_made = false;
 		}
 
@@ -136,7 +138,10 @@ namespace settings
 			auto* additional_args = new text_setting("Additional args",
 				{}, &info.additional_args);
 
-			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args } };
+			auto* steam_shortcut = new toggle_setting("Steam shortcut",
+				"Add this game to your Steam library", &info.steam_shortcut);
+
+			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)
@@ -258,7 +263,11 @@ namespace settings
 			draw::rect_filled(min, max, overlay_color);
 
 			const auto screen_margin = 40.0f;
-			const auto content_height = popup_header_height + setting_height * static_cast<float>(page.settings.size()) + popup_padding;
+			const auto& shortcut_status = steam_shortcuts::status();
+			const auto show_shortcut_status = page.id != "settings" && !shortcut_status.empty();
+			const auto can_restart = show_shortcut_status && steam_shortcuts::can_restart_steam();
+			const auto footer_height = can_restart ? 48.0f : popup_padding;
+			const auto content_height = popup_header_height + setting_height * static_cast<float>(page.settings.size()) + footer_height;
 			const auto popup_height = std::min(content_height, max.y - min.y - screen_margin * 2.0f);
 
 			const ImVec2 popup_min = { std::floor((min.x + max.x - popup_width) * 0.5f),
@@ -267,13 +276,27 @@ namespace settings
 
 			// the actual settings
 			const ImVec2 settings_min = { popup_min.x + popup_padding, popup_min.y + popup_header_height };
-			const ImVec2 settings_size = { setting_width, popup_max.y - settings_min.y - popup_padding };
+			const ImVec2 settings_size = { setting_width, popup_max.y - settings_min.y - footer_height };
 			draw_settings(settings_min, settings_size);
 
 			// background
 			const auto color = IM_COL32(17, 24, 38, 255);
 			draw::rect_filled(popup_min, popup_max, color, 5.0f);
 			draw::rect(popup_min, popup_max, title_bar::border_color, 1.0f, 5.0f);
+
+			const auto footer_center = popup_max.y - footer_height * 0.5f;
+			if (show_shortcut_status)
+			{
+				draw::text_centered_y(fonts::font_type::regular, 13.0f, settings_min.x,
+					footer_center, IM_COL32(251, 191, 36, 255), shortcut_status);
+			}
+			constexpr auto restart_width = 140.0f;
+			if (can_restart && draw_button("##restart_steam",
+				{ popup_max.x - popup_padding - restart_width, footer_center - control_height * 0.5f },
+				restart_width, "Restart Steam"))
+			{
+				steam_shortcuts::restart_steam(window::window_handle);
+			}
 
 			// players are used to escaping to exit menus by now
 			const auto escaped = ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive();

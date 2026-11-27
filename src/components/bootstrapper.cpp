@@ -166,6 +166,10 @@ namespace bootstrapper
 				{
 					game_settings.install_path = steam_path.generic_string();
 					config::save();
+					if (game_settings.steam_shortcut)
+					{
+						steam_shortcuts::sync();
+					}
 					break;
 				}
 			}
