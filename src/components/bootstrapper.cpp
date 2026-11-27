@@ -3,7 +3,7 @@
 #include "bootstrapper.hpp"
 #include "updater.hpp"
 #include "tools.hpp"
-#include "window.hpp"
+#include "steam_shortcuts.hpp"
 
 #include "ui/game_page.hpp"
 #include "ui/overlay.hpp"
@@ -22,13 +22,6 @@ namespace bootstrapper
 		std::filesystem::path get_bin_path()
 		{
 			return utils::plutonium::get_appdata_path() / "bin";
-		}
-
-		bool has_content(const std::filesystem::path& path)
-		{
-			std::error_code error;
-			const auto size = std::filesystem::file_size(path, error);
-			return !error && size > 0;
 		}
 
 		void rename_bin(const std::string& new_name)
@@ -89,12 +82,6 @@ namespace bootstrapper
 
 	void restore_name()
 	{
-		const auto new_path = get_bin_path() / ORIGINAL_BOOTSTRAPPER_NAME;
-		if (std::filesystem::exists(new_path))
-		{
-			return;
-		}
-
 		auto found = false;
 
 		for (const auto& game : launcher::get()->get_supported_games())
@@ -103,6 +90,7 @@ namespace bootstrapper
 
 			if (utils::io::file_exists(path))
 			{
+				const auto new_path = get_bin_path() / ORIGINAL_BOOTSTRAPPER_NAME;
 				printf("bootstrapper: restoring \"%s\" -> \"%s\"\n",
 					path.generic_string().c_str(), new_path.generic_string().c_str());
 				std::filesystem::rename(path, new_path);
@@ -117,35 +105,10 @@ namespace bootstrapper
 		}
 	}
 
-	bool can_launch(const launcher::game& game)
-	{
-		if (updater::pluto::updating() || updater::pluto::needs_recovery())
-		{
-			return false;
-		}
-		if (!updater::pluto::failed())
-		{
-			return true;
-		}
-
-		const auto base = utils::plutonium::get_appdata_path();
-		if (!has_content(base / "games" / (game.binary_name + ".exe")))
-		{
-			return false;
-		}
-
-		const auto bin = base / "bin";
-		return has_content(bin / ORIGINAL_BOOTSTRAPPER_NAME)
-			|| std::ranges::any_of(launcher::get()->get_supported_games(), [&](const auto* supported)
-			{
-				return has_content(bin / supported->vanilla_binary_name);
-			});
-	}
-
 	void run()
 	{
 		const auto game = launcher::get()->current_game_;
-		if (!game || overlay::busy() || !can_launch(*game))
+		if (!game)
 		{
 			return;
 		}
@@ -176,17 +139,13 @@ namespace bootstrapper
 		}
 
 		// all intentional copies
+		const auto game_id = game->id;
 		const auto name = game->name;
 		const auto color = game->color;
 		const auto binary_name = game->binary_name;
 		const auto vanilla_binary_name = game->vanilla_binary_name;
 		const auto username = config::info.username;
-		const auto close_on_launch = config::info.close_on_launch;
-#ifndef DEBUG
-		const auto game_id = game->id;
 		const auto online = launcher::get()->online_;
-		const auto auto_patch_updates = config::info.auto_patch_updates;
-#endif
 		const auto settings = config::get_game_settings(game->id);
 
 		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
@@ -196,7 +155,18 @@ namespace bootstrapper
 #ifndef DEBUG
 					if (online)
 					{
-						if (auto_patch_updates)
+						printf("bootstrapper: online, running plutonium updater\n");
+						restore_name(); // updater will need to know the original name
+						updater::pluto::run(progress);
+
+						// the launcher is closing
+						if (progress.cancelled())
+						{
+							printf("bootstrapper: cancelled after plutonium updater\n");
+							return;
+						}
+
+						if (config::info.auto_patch_updates)
 						{
 							tools::check_tools_for_updates(game_id, progress);
 						}
@@ -204,21 +174,23 @@ namespace bootstrapper
 						{
 							printf("bootstrapper: auto_patch_updates is off, skipping tool updates\n");
 						}
+
+						if (progress.cancelled())
+						{
+							printf("bootstrapper: cancelled after tool updates\n");
+							return;
+						}
 					}
 					else
 					{
-						printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
+						printf("bootstrapper: launcher is OFFLINE, skipping plutonium + tool updates\n");
 					}
 #else
-					printf("bootstrapper: DEBUG build, skipping tool updates\n");
+					printf("bootstrapper: DEBUG build, skipping plutonium + tool updates\n");
 #endif
 
-					if (!progress(std::format("Starting {}...", name), -1.0f))
-					{
-						return;
-					}
+					progress(std::format("Starting {}...", name), -1.0f);
 
-					restore_name();
 					if (settings.compatibility_mode)
 					{
 						rename_bin(vanilla_binary_name);
@@ -236,9 +208,12 @@ namespace bootstrapper
 						return;
 					}
 
-					if (progress.wait(3.0f) && close_on_launch)
+					progress.wait(3.0f); // linger after launch
+
+					if (config::info.close_on_launch)
 					{
-						window::close();
+						config::save();
+						std::exit(0);
 					}
 				}
 				catch (const std::exception& e)
