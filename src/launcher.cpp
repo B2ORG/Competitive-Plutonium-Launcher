@@ -6,6 +6,7 @@
 #include "components/updater.hpp"
 #include "components/window.hpp"
 #include "components/migrator.hpp"
+#include "components/steam_shortcuts.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
@@ -67,6 +68,7 @@ namespace launcher
 
 		void draw()
 		{
+			steam_shortcuts::retry_pending();
 			const auto& io = ImGui::GetIO();
 
 			ImGui::SetNextWindowPos({ 0, 0 });
@@ -150,6 +152,7 @@ namespace launcher
 
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
+		steam_shortcuts::sync();
 
 		// copy over the player's configs
 		// TODO: remove this after a bit of time
