@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "title_bar.hpp"
+#include "overlay.hpp"
 #include "settings.hpp"
 #include "resource.hpp"
 
@@ -48,7 +49,7 @@ namespace title_bar
 			return clicked;
 		}
 
-		void draw_logo(const ImVec2& origin)
+		float draw_logo(const ImVec2& origin)
 		{
 			auto x = origin.x + 12.0f;
 			const float mid_y = origin.y + title_bar_height * 0.5f;
@@ -63,8 +64,10 @@ namespace title_bar
 			}
 
 			// indicator so casuals do not get confused
+			constexpr auto label = "COMPETITIVE (" GIT_REVISION_STR ")";
 			draw::text_centered_y(fonts::font_type::bold, 16.0f,
-				x, mid_y, icon_color, "COMPETITIVE (" GIT_REVISION_STR ")");
+				x, mid_y, icon_color, label);
+			return x + draw::text_size(fonts::font_type::bold, 16.0f, label).x;
 		}
 
 		void draw_top_buttons(float win_width)
@@ -113,11 +116,14 @@ namespace title_bar
 			{ origin.x + win_width, origin.y + title_bar_height },
 			border_color);
 
-		draw_logo(origin);
+		const auto progress_x = draw_logo(origin) + 24.0f;
 		draw_top_buttons(win_width);
 
+		const auto buttons_x = win_width - button_width * 3.0f;
+		overlay::draw_background({ progress_x, origin.y + 6.0f },
+			std::min(420.0f, origin.x + buttons_x - progress_x - 16.0f));
+
 		// make this draggable
-		const float drag_width = win_width - button_width * 3.0f;
-		window::set_draggable_region(static_cast<int>(title_bar_height), static_cast<int>(drag_width));
+		window::set_draggable_region(static_cast<int>(title_bar_height), static_cast<int>(buttons_x));
 	}
 }
