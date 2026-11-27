@@ -50,6 +50,8 @@ namespace launcher
 
 	namespace
 	{
+		bool pluto_update_pending = false;
+
 		void open_console()
 		{
 			if (!AllocConsole())
@@ -68,7 +70,14 @@ namespace launcher
 
 		void draw()
 		{
+			if (pluto_update_pending && !overlay::busy())
+			{
+				updater::pluto::start();
+				pluto_update_pending = false;
+			}
+
 			steam_shortcuts::retry_pending();
+
 			const auto& io = ImGui::GetIO();
 
 			ImGui::SetNextWindowPos({ 0, 0 });
@@ -92,10 +101,13 @@ namespace launcher
 				}
 				else
 				{
-					game_list::draw();
-					ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
-					game_page::draw();
-					settings::draw();
+					if (!pluto_update_pending)
+					{
+						game_list::draw();
+						ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
+						game_page::draw();
+						settings::draw();
+					}
 					overlay::draw();
 				}
 			}
@@ -140,16 +152,6 @@ namespace launcher
 		get()->online_ = utils::http::has_internet_connection();
 		printf("Launcher is %s.\n", get()->online_ ? "online" : "offline");
 
-	#ifndef DEBUG
-		if (get()->online_)
-		{
-			overlay::run_task("UPDATING LAUNCHER", [](const overlay::progress& progress)
-			{
-				updater::self::run(progress);
-			});
-		}
-	#endif
-
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
 		steam_shortcuts::sync();
@@ -180,6 +182,17 @@ namespace launcher
 			return false;
 		}
 
+		pluto_update_pending = true;
+	#ifndef DEBUG
+		if (get()->online_)
+		{
+			overlay::run_task("UPDATING LAUNCHER", [](const overlay::progress& progress)
+			{
+				updater::self::run(progress);
+			});
+		}
+	#endif
+
 		if (this->first_start_ || config::info.show_startup_cinematic)
 		{
 			intro::start();
@@ -191,6 +204,7 @@ namespace launcher
 
 	void launcher::on_shutdown()
 	{
+		overlay::shutdown();
 		config::save();
 		intro::shutdown();
 		window::destroy();
