@@ -31,7 +31,10 @@ namespace updater
 	{
 		bool should_ignore(const std::string& name);
 		pluto_cdn_info parse_cdn_info(const std::string& data);
-		void run(const progress_callback& progress = {});
+		void start();
+		bool updating();
+		bool failed();
+		bool needs_recovery();
 	}
 
 	namespace self
