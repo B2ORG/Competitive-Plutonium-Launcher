@@ -1,3 +1,8 @@
+## r97 - November 26th, 2026
+- Added the ability to automatically add each Plutonium game as a Non-Steam Game via each game's settings within the launcher. This is extremely useful if you plan to play with a controller, as it will apply Steam's logic and thus fixing any input delay or other issues you may face.
+    - This will also allow you to more accurately track your total playtime!
+- Changed when Plutonium-oldstable gets updated, it will now do it when you open the launcher instead on game launch.
+
 ## r91 - November 24th, 2026
 - Started enforcing HTTPS properly.
 
