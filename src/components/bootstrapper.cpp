@@ -138,9 +138,9 @@ namespace bootstrapper
 		const auto bin = base / "bin";
 		return has_content(bin / ORIGINAL_BOOTSTRAPPER_NAME)
 			|| std::ranges::any_of(launcher::get()->get_supported_games(), [&](const auto* supported)
-			{
-				return has_content(bin / supported->vanilla_binary_name);
-			});
+		{
+			return has_content(bin / supported->vanilla_binary_name);
+		});
 	}
 
 	void run()
@@ -183,78 +183,73 @@ namespace bootstrapper
 		const auto vanilla_binary_name = game->vanilla_binary_name;
 		const auto username = config::info.username;
 		const auto close_on_launch = config::info.close_on_launch;
-#ifndef DEBUG
 		const auto game_id = game->id;
 		const auto online = launcher::get()->online_;
 		const auto auto_patch_updates = config::info.auto_patch_updates;
-#endif
 		const auto settings = config::get_game_settings(game->id);
 
 		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
+		{
+			try
 			{
-				try
+				if (online)
 				{
-#ifndef DEBUG
-					if (online)
+					if (auto_patch_updates)
 					{
-						if (auto_patch_updates)
-						{
-							tools::check_tools_for_updates(game_id, progress);
-						}
-						else
-						{
-							printf("bootstrapper: auto_patch_updates is off, skipping tool updates\n");
-						}
+						tools::check_tools_for_updates(game_id, progress);
 					}
 					else
 					{
-						printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
-					}
-#else
-					printf("bootstrapper: DEBUG build, skipping tool updates\n");
-#endif
-
-					if (!progress(std::format("Starting {}...", name), -1.0f))
-					{
-						return;
-					}
-
-					restore_name();
-					if (settings.compatibility_mode)
-					{
-						rename_bin(vanilla_binary_name);
-					}
-
-					const auto bin_dir = get_bin_path();
-					const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
-						? vanilla_binary_name
-						: ORIGINAL_BOOTSTRAPPER_NAME);
-
-					if (!launch(bootstrapper_path, settings, binary_name, username))
-					{
-						progress("Could not start the game", 0.0f);
-						progress.wait(10.0f);
-						return;
-					}
-
-					if (progress.wait(3.0f) && close_on_launch)
-					{
-						window::close();
+						printf("bootstrapper: auto_patch_updates is off, skipping tool updates\n");
 					}
 				}
-				catch (const std::exception& e)
+				else
 				{
-					if (progress.cancelled())
-					{
-						printf("bootstrapper: exception after cancel (ignored): %s\n", e.what());
-						return;
-					}
-
-					printf("Launch failed: %s\n", e.what());
-					progress(std::format("Launch failed: {}", e.what()), 0.0f);
-					progress.wait(10.0f);
+					printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
 				}
-			},
-			{ .accent = color });
+
+				if (!progress(std::format("Starting {}...", name), -1.0f))
+				{
+					return;
+				}
+
+				restore_name();
+
+				if (settings.compatibility_mode)
+				{
+					rename_bin(vanilla_binary_name);
+				}
+
+				const auto bin_dir = get_bin_path();
+				const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
+					? vanilla_binary_name
+					: ORIGINAL_BOOTSTRAPPER_NAME);
+
+				if (!launch(bootstrapper_path, settings, binary_name, username))
+				{
+					progress("Could not start the game", 0.0f);
+					progress.wait(10.0f);
+					return;
+				}
+
+				if (progress.wait(3.0f) && close_on_launch)
+				{
+					window::close();
+				}
+			}
+			catch (const std::exception& e)
+			{
+				if (progress.cancelled())
+				{
+					printf("bootstrapper: exception after cancel (ignored): %s\n", e.what());
+					return;
+				}
+
+				printf("Launch failed: %s\n", e.what());
+				progress(std::format("Launch failed: {}", e.what()), 0.0f);
+				progress.wait(10.0f);
+			}
+		},
+		{ .accent = color });
 	}
 }

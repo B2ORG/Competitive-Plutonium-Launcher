@@ -113,7 +113,8 @@ namespace updater
 
 			std::vector<std::filesystem::path> journal_entries(const std::filesystem::path& directory)
 			{
-				std::vector<std::filesystem::path> entries;
+				std::vector<std::filesystem::path> entries{};
+
 				if (std::filesystem::exists(directory))
 				{
 					for (const auto& entry : std::filesystem::recursive_directory_iterator(directory))
@@ -124,6 +125,7 @@ namespace updater
 						}
 					}
 				}
+
 				return entries;
 			}
 
@@ -140,6 +142,7 @@ namespace updater
 					{
 						move_file(file, base / file.lexically_relative(backup));
 					}
+
 					for (const auto& file : journal_entries(added))
 					{
 						std::filesystem::remove(base / file.lexically_relative(added));
@@ -147,6 +150,7 @@ namespace updater
 
 					std::filesystem::remove(marker);
 				}
+
 				recovery_required = false;
 				std::filesystem::remove_all(transaction);
 			}
@@ -181,6 +185,7 @@ namespace updater
 						std::filesystem::create_directories(record.parent_path());
 						std::ofstream entry(record, std::ios::binary);
 						entry.close();
+
 						if (!entry)
 						{
 							throw std::runtime_error(std::format("Could not record new Plutonium file {}", name));
@@ -253,26 +258,26 @@ namespace updater
 
 			// rapidjson asserts/crashes on missing keys, so check them and say which one is bad
 			const auto require = [&](const rapidjson::Value& obj, const char* key, const char* type) -> const rapidjson::Value&
+			{
+				if (!obj.IsObject() || !obj.HasMember(key))
 				{
-					if (!obj.IsObject() || !obj.HasMember(key))
-					{
-						printf("updater: cdn json is missing \"%s\"\n", key);
-						throw std::runtime_error(std::format("Updater response is missing \"{}\"", key));
-					}
+					printf("updater: cdn json is missing \"%s\"\n", key);
+					throw std::runtime_error(std::format("Updater response is missing \"{}\"", key));
+				}
 
-					const auto& value = obj[key];
-					const auto valid = !std::strcmp(type, "string") ? value.IsString()
-						: !std::strcmp(type, "uint") ? value.IsUint()
-						: value.IsArray();
+				const auto& value = obj[key];
+				const auto valid = !std::strcmp(type, "string") ? value.IsString()
+					: !std::strcmp(type, "uint") ? value.IsUint()
+					: value.IsArray();
 
-					if (!valid)
-					{
-						printf("updater: cdn json \"%s\" has the wrong type (expected %s)\n", key, type);
-						throw std::runtime_error(std::format("Updater response has a bad \"{}\"", key));
-					}
+				if (!valid)
+				{
+					printf("updater: cdn json \"%s\" has the wrong type (expected %s)\n", key, type);
+					throw std::runtime_error(std::format("Updater response has a bad \"{}\"", key));
+				}
 
-					return value;
-				};
+				return value;
+			};
 
 			pluto_cdn_info info;
 			info.product = require(doc, "product", "string").GetString();
@@ -281,7 +286,7 @@ namespace updater
 
 			const auto& files = require(doc, "files", "array");
 
-			size_t ignored = 0;
+			std::size_t ignored = 0;
 
 			for (const auto& f : files.GetArray())
 			{
@@ -307,7 +312,7 @@ namespace updater
 			printf("updater: cdn info: product \"%s\", revision %u, base url \"%s\"\n",
 				info.product.c_str(), info.revision, info.base_url.c_str());
 			printf("updater: cdn lists %zu files (%zu kept, %zu ignored)\n",
-				static_cast<size_t>(files.Size()), info.files.size(), ignored);
+				static_cast<std::size_t>(files.Size()), info.files.size(), ignored);
 
 			if (info.files.empty())
 			{
@@ -371,7 +376,7 @@ namespace updater
 			std::vector<const file_info*> outdated;
 			const auto total = remote_info.files.size();
 
-			for (size_t i = 0; i < total; ++i)
+			for (std::size_t i = 0; i < total; ++i)
 			{
 				const auto& file = remote_info.files[i];
 
@@ -392,7 +397,7 @@ namespace updater
 			printf("updater: verified %zu files, %zu outdated/missing\n",
 				remote_info.files.size(), outdated.size());
 
-			for (size_t i = 0; i < outdated.size(); ++i)
+			for (std::size_t i = 0; i < outdated.size(); ++i)
 			{
 				const auto& file = *outdated[i];
 				const auto status = std::format("Downloading Plutonium files ({}/{})", i + 1, outdated.size());
@@ -405,14 +410,14 @@ namespace updater
 					url.c_str(), destination.generic_string().c_str());
 
 				// the bar covers all the files, each one fills its own share of it
-				const auto file_progress = [&](const size_t now, const size_t size)
-					{
-						const auto fraction = size
-							? (static_cast<float>(i) + static_cast<float>(now) / static_cast<float>(size))
-								/ static_cast<float>(outdated.size())
-							: -1.0f;
-						return report(progress, status, fraction);
-					};
+				const auto file_progress = [&](const std::size_t now, const std::size_t size)
+				{
+					const auto fraction = size
+						? (static_cast<float>(i) + static_cast<float>(now) / static_cast<float>(size))
+							/ static_cast<float>(outdated.size())
+						: -1.0f;
+					return report(progress, status, fraction);
+				};
 
 				if (!file_progress(0, 0))
 				{
@@ -478,27 +483,26 @@ namespace updater
 						std::filesystem::create_directories(base);
 						const auto lock = CreateFileW(lock_path.c_str(), GENERIC_WRITE, 0, nullptr,
 							OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+
 						if (lock == INVALID_HANDLE_VALUE)
 						{
 							const auto error = GetLastError();
+
 							if (error != ERROR_SHARING_VIOLATION)
 							{
 								std::error_code journal_error;
 								const auto interrupted = std::filesystem::exists(transaction / "installing", journal_error);
 								recovery_required = interrupted || static_cast<bool>(journal_error);
 							}
+
 							throw std::runtime_error(std::format("Could not lock the Plutonium update directory (error {})", error));
 						}
-						const auto close_lock = utils::finally([lock] { CloseHandle(lock); });
 
+						const auto close_lock = utils::finally([lock] { CloseHandle(lock); });
 						progress("Checking for an interrupted Plutonium update...", -1.0f);
 						recover_install(base, transaction);
 
-#ifdef DEBUG
-						constexpr bool check_updates = false;
-#else
 						const bool check_updates = launcher::get()->online_;
-#endif
 						if (check_updates)
 						{
 							try
@@ -540,21 +544,21 @@ namespace updater
 			const auto new_path = with_suffix(path, ".new");
 
 			const auto discard_download = [&]
+			{
+				if (utils::io::file_exists(new_path))
 				{
-					if (utils::io::file_exists(new_path))
-					{
-						utils::io::remove_file(new_path);
-					}
-				};
+					utils::io::remove_file(new_path);
+				}
+			};
 
 			try
 			{
 				const auto status = std::string{ "Downloading launcher update" };
 
 				utils::http::download_file(info->url, new_path, [&](const size_t now, const size_t size)
-					{
-						return report(progress, status, size ? static_cast<float>(now) / static_cast<float>(size) : -1.0f);
-					});
+				{
+					return report(progress, status, size ? static_cast<float>(now) / static_cast<float>(size) : -1.0f);
+				});
 			}
 			catch (...)
 			{
