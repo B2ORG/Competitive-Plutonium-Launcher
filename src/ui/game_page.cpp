@@ -2,12 +2,10 @@
 
 #include "game_page.hpp"
 #include "game_list.hpp"
-#include "overlay.hpp"
 #include "settings.hpp"
 #include "tools_list.hpp"
 #include "resource.hpp"
 #include "components/bootstrapper.hpp"
-#include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
 
@@ -93,20 +91,14 @@ namespace game_page
 
 		void draw_play_button(float buttons_y)
 		{
-			const bool disabled = updater::pluto::updating() || overlay::busy();
-			const bool failed = updater::pluto::failed();
-			const bool retry_only = failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
-			const auto text = retry_only ? "RETRY UPDATE" : "PLAY";
-			const auto font_size = retry_only ? 18.0f : 25.0f;
+			constexpr auto text = "PLAY";
+			constexpr auto font_size = 25.0f;
 
-			ImGui::BeginDisabled(disabled);
 			const auto button = play_button.place({ x_pos, buttons_y });
-			ImGui::EndDisabled();
 			const auto size = draw::text_size(fonts::font_type::bold, font_size, text);
-			const auto background = disabled ? IM_COL32(100, 106, 116, 255)
-				: button.hovered ? IM_COL32(200, 200, 200, 255) : IM_COL32_WHITE;
 
-			draw::rect_filled(button.min, button.max, background, 5.0f);
+			draw::rect_filled(button.min, button.max,
+				button.hovered ? IM_COL32(200, 200, 200, 255) : IM_COL32_WHITE, 5.0f);
 
 			draw::text_centered_y(fonts::font_type::bold, font_size,
 				std::floor((button.min.x + button.max.x - size.x) * 0.5f),
@@ -115,36 +107,7 @@ namespace game_page
 
 			if (button.clicked)
 			{
-				if (retry_only)
-				{
-					updater::pluto::start();
-				}
-				else
-				{
-					bootstrapper::run();
-				}
-			}
-
-			if (failed)
-			{
-				const auto status_y = buttons_y + button_height + 8.0f;
-				const auto status = updater::pluto::needs_recovery()
-					? "Plutonium recovery incomplete"
-					: "Plutonium update failed";
-				draw::text(fonts::font_type::regular, 16.0f, { x_pos, status_y },
-					IM_COL32(255, 190, 90, 255), status);
-
-				if (!retry_only)
-				{
-					const auto width = draw::text_size(fonts::font_type::regular, 16.0f, status).x;
-					ImGui::SetCursorScreenPos({ x_pos + width + 10.0f, status_y });
-					ImGui::BeginDisabled(disabled);
-					if (ImGui::SmallButton("Retry update"))
-					{
-						updater::pluto::start();
-					}
-					ImGui::EndDisabled();
-				}
+				bootstrapper::run();
 			}
 		}
 

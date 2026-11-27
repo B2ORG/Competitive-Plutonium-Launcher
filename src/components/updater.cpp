@@ -3,8 +3,6 @@
 #include "bootstrapper.hpp"
 #include "updater.hpp"
 
-#include <ui/overlay.hpp>
-#include <utils/finally.hpp>
 #include <utils/http.hpp>
 #include <utils/sha1.hpp>
 #include <utils/plutonium.hpp>
@@ -82,121 +80,6 @@ namespace updater
 
 	namespace pluto
 	{
-		namespace
-		{
-			std::atomic<bool> update_failed{ false };
-			std::atomic<bool> recovery_required{ false };
-
-			bool valid_update_path(const std::string& name)
-			{
-				if (name.empty() || name.starts_with('.') || name.find_first_of("\\:") != std::string::npos)
-				{
-					return false;
-				}
-
-				const std::filesystem::path path(name);
-				return !path.has_root_path() && std::ranges::all_of(path, [](const auto& part)
-				{
-					const auto& value = part.native();
-					return !value.empty() && value.back() != L'.' && value.back() != L' ';
-				});
-			}
-
-			void move_file(const std::filesystem::path& source, const std::filesystem::path& target)
-			{
-				if (!MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-				{
-					const auto error = GetLastError();
-					throw std::runtime_error(std::format("Could not replace {} (error {})", target.generic_string(), error));
-				}
-			}
-
-			std::vector<std::filesystem::path> journal_entries(const std::filesystem::path& directory)
-			{
-				std::vector<std::filesystem::path> entries;
-				if (std::filesystem::exists(directory))
-				{
-					for (const auto& entry : std::filesystem::recursive_directory_iterator(directory))
-					{
-						if (!entry.is_directory())
-						{
-							entries.push_back(entry.path());
-						}
-					}
-				}
-				return entries;
-			}
-
-			void recover_install(const std::filesystem::path& base, const std::filesystem::path& transaction)
-			{
-				const auto marker = transaction / "installing";
-				if (std::filesystem::exists(marker))
-				{
-					const auto backup = transaction / "backup";
-					const auto added = transaction / "added";
-
-					// Restoring consumes each backup, so recovery can resume after another interruption.
-					for (const auto& file : journal_entries(backup))
-					{
-						move_file(file, base / file.lexically_relative(backup));
-					}
-					for (const auto& file : journal_entries(added))
-					{
-						std::filesystem::remove(base / file.lexically_relative(added));
-					}
-
-					std::filesystem::remove(marker);
-				}
-				recovery_required = false;
-				std::filesystem::remove_all(transaction);
-			}
-
-			bool install(const std::filesystem::path& base, const std::filesystem::path& transaction,
-				const std::vector<const file_info*>& files, const progress_callback& progress)
-			{
-				const auto marker = transaction / "installing";
-				std::filesystem::create_directory(marker);
-				recovery_required = true;
-
-				for (size_t i = 0; i < files.size(); ++i)
-				{
-					if (!report(progress, std::format("Installing Plutonium files ({}/{})", i + 1, files.size()),
-						static_cast<float>(i) / static_cast<float>(files.size())))
-					{
-						return false;
-					}
-
-					const auto& name = files[i]->name;
-					const auto destination = base / name;
-					std::filesystem::create_directories(destination.parent_path());
-					if (std::filesystem::exists(destination))
-					{
-						const auto backup = transaction / "backup" / name;
-						std::filesystem::create_directories(backup.parent_path());
-						move_file(destination, backup);
-					}
-					else
-					{
-						const auto record = transaction / "added" / name;
-						std::filesystem::create_directories(record.parent_path());
-						std::ofstream entry(record, std::ios::binary);
-						entry.close();
-						if (!entry)
-						{
-							throw std::runtime_error(std::format("Could not record new Plutonium file {}", name));
-						}
-					}
-
-					move_file(transaction / "staged" / name, destination);
-				}
-
-				// Removing this marker commits the whole update. Keep the backups until then.
-				std::filesystem::remove(marker);
-				recovery_required = false;
-				return true;
-			}
-		}
-
 		bool should_ignore(const std::string& name)
 		{
 			// iw5 files
@@ -296,11 +179,6 @@ namespace updater
 					continue;
 				}
 
-				if (!valid_update_path(file.name))
-				{
-					throw std::runtime_error(std::format("Invalid Plutonium file name: {}", file.name));
-				}
-
 				info.files.push_back(std::move(file));
 			}
 
@@ -311,27 +189,20 @@ namespace updater
 
 			if (info.files.empty())
 			{
-				throw std::runtime_error("Plutonium update manifest contains no client files");
+				printf("updater: WARNING: no files left after filtering, nothing will ever be updated\n");
 			}
 
 			if (info.base_url.empty())
 			{
-				throw std::runtime_error("Plutonium update manifest has no download URL");
+				printf("updater: WARNING: base url is empty, downloads will fail\n");
 			}
 
 			return info;
 		}
 
-		static void run_update(const std::filesystem::path& base_path, const std::filesystem::path& transaction,
-			const progress_callback& progress)
+		void run(const progress_callback& progress)
 		{
-			const auto checking = "Checking for Plutonium updates...";
-			if (!report(progress, checking, -1.0f))
-			{
-				return;
-			}
-
-			bootstrapper::restore_name();
+			const auto base_path = utils::plutonium::get_appdata_path();
 
 			printf("updater: starting plutonium update check\n");
 			printf("updater: base path: \"%s\" (exists: %s)\n", base_path.generic_string().c_str(),
@@ -343,7 +214,7 @@ namespace updater
 			try
 			{
 				remote_json = utils::http::http_get(PLUTO_UPDATER_URL,
-					unknown_length(progress, checking));
+					unknown_length(progress, "Checking for updates..."));
 			}
 			catch (const std::exception& e)
 			{
@@ -369,14 +240,18 @@ namespace updater
 
 			// hashing every file takes a moment, so this part has its own progress
 			std::vector<const file_info*> outdated;
-			const auto total = remote_info.files.size();
+			const auto total = static_cast<float>(remote_info.files.size());
 
-			for (size_t i = 0; i < total; ++i)
+			for (size_t i = 0; i < remote_info.files.size(); ++i)
 			{
 				const auto& file = remote_info.files[i];
 
-				if (!report(progress, std::format("Verifying Plutonium files ({}/{})", i + 1, total),
-					static_cast<float>(i) / static_cast<float>(total)))
+				if (pluto::should_ignore(file.name))
+				{
+					continue;
+				}
+
+				if (!report(progress, std::format("Verifying {}", file.name), static_cast<float>(i) / total))
 				{
 					printf("updater: cancelled while verifying (at %s, file %zu/%zu)\n",
 						file.name.c_str(), i + 1, remote_info.files.size());
@@ -392,13 +267,15 @@ namespace updater
 			printf("updater: verified %zu files, %zu outdated/missing\n",
 				remote_info.files.size(), outdated.size());
 
+			size_t succeeded = 0;
+			size_t failed = 0;
+
 			for (size_t i = 0; i < outdated.size(); ++i)
 			{
 				const auto& file = *outdated[i];
-				const auto status = std::format("Downloading Plutonium files ({}/{})", i + 1, outdated.size());
+				const auto status = std::format("Updating {} ({}/{})", file.name, i + 1, outdated.size());
 				const auto url = remote_info.base_url + file.hash;
 				const auto destination = base_path / file.name;
-				const auto download = transaction / "staged" / file.name;
 
 				printf("Updating \"%s\"\n", file.name.c_str());
 				printf("updater: download %zu/%zu: %s -> \"%s\"\n", i + 1, outdated.size(),
@@ -407,127 +284,70 @@ namespace updater
 				// the bar covers all the files, each one fills its own share of it
 				const auto file_progress = [&](const size_t now, const size_t size)
 					{
-						const auto fraction = size
-							? (static_cast<float>(i) + static_cast<float>(now) / static_cast<float>(size))
-								/ static_cast<float>(outdated.size())
-							: -1.0f;
-						return report(progress, status, fraction);
+						const auto part = size ? static_cast<float>(now) / static_cast<float>(size) : 0.0f;
+						return report(progress, status, (static_cast<float>(i) + part) / static_cast<float>(outdated.size()));
 					};
 
-				if (!file_progress(0, 0))
+				if (!report(progress, status, static_cast<float>(i) / static_cast<float>(outdated.size())))
 				{
 					printf("updater: cancelled before downloading \"%s\"\n", file.name.c_str());
 					return;
 				}
 
-				if (std::filesystem::exists(download))
+				try
 				{
-					throw std::runtime_error(std::format("Duplicate Plutonium file {}", file.name));
+					utils::http::download_file(url, destination, file_progress);
 				}
-				utils::http::download_file(url, download, file_progress);
-
-				if (!verify_file(download, file.hash))
+				catch (const std::exception& e)
 				{
-					throw std::runtime_error(std::format("Download failed verification: {}", file.name));
+					printf("updater: download of \"%s\" threw: %s\n", file.name.c_str(), e.what());
+					++failed;
+					printf("updater: aborting update (%zu ok, %zu failed, %zu not attempted)\n",
+						succeeded, failed, outdated.size() - i - 1);
+					throw;
 				}
-			}
-
-			if (outdated.empty())
-			{
-				printf("No Plutonium updates found\n");
-			}
-			else if (install(base_path, transaction, outdated, progress))
-			{
-				printf("Plutonium update finished\n");
-			}
-		}
-
-		bool updating()
-		{
-			return overlay::busy(overlay::task_slot::background);
-		}
-
-		bool failed()
-		{
-			return update_failed;
-		}
-
-		bool needs_recovery()
-		{
-			return recovery_required;
-		}
-
-		void start()
-		{
-			if (updating())
-			{
-				return;
-			}
-
-			update_failed = false;
-			recovery_required = true;
-			try
-			{
-				overlay::run_task("Preparing Plutonium...", [](const overlay::progress& progress)
+				catch (...)
 				{
-					try
-					{
-						const auto base = utils::plutonium::get_appdata_path();
-						const auto transaction = base / ".launcher-pluto-update";
-						const auto lock_path = base / ".launcher-pluto-update.lock";
-						std::filesystem::create_directories(base);
-						const auto lock = CreateFileW(lock_path.c_str(), GENERIC_WRITE, 0, nullptr,
-							OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-						if (lock == INVALID_HANDLE_VALUE)
-						{
-							const auto error = GetLastError();
-							if (error != ERROR_SHARING_VIOLATION)
-							{
-								std::error_code journal_error;
-								const auto interrupted = std::filesystem::exists(transaction / "installing", journal_error);
-								recovery_required = interrupted || static_cast<bool>(journal_error);
-							}
-							throw std::runtime_error(std::format("Could not lock the Plutonium update directory (error {})", error));
-						}
-						const auto close_lock = utils::finally([lock] { CloseHandle(lock); });
+					printf("updater: download of \"%s\" threw an unknown exception\n", file.name.c_str());
+					throw;
+				}
 
-						progress("Checking for an interrupted Plutonium update...", -1.0f);
-						recover_install(base, transaction);
+				// download_file doesn't tell us if it worked, so check the result ourselves
+				std::error_code ec;
+				const auto exists = std::filesystem::exists(destination, ec);
 
-#ifdef DEBUG
-						constexpr bool check_updates = false;
-#else
-						const bool check_updates = launcher::get()->online_;
-#endif
-						if (check_updates)
-						{
-							try
-							{
-								run_update(base, transaction, progress);
-							}
-							catch (...)
-							{
-								recover_install(base, transaction);
-								throw;
-							}
-							recover_install(base, transaction);
-						}
-					}
-					catch (...)
-					{
-						if (!progress.cancelled())
-						{
-							update_failed = true;
-							throw;
-						}
-					}
-				}, { .slot = overlay::task_slot::background });
+				if (ec || !exists)
+				{
+					printf("updater: WARNING: \"%s\" is not on disk after download%s%s\n",
+						file.name.c_str(), ec ? ": " : "", ec ? ec.message().c_str() : "");
+					++failed;
+					continue;
+				}
+
+				const auto disk_size = std::filesystem::file_size(destination, ec);
+				printf("updater: downloaded \"%s\" (%ju bytes)\n", file.name.c_str(),
+					static_cast<uintmax_t>(ec ? 0 : disk_size));
+
+				if (ec || disk_size == 0)
+				{
+					printf("updater: WARNING: \"%s\" is empty after download\n", file.name.c_str());
+				}
+
+				if (!verify_file(destination, file.hash))
+				{
+					printf("updater: WARNING: \"%s\" still doesn't match the cdn hash after download\n",
+						file.name.c_str());
+					++failed;
+					continue;
+				}
+
+				++succeeded;
 			}
-			catch (const std::exception& e)
-			{
-				update_failed = true;
-				printf("Could not start the Plutonium updater: %s\n", e.what());
-			}
+
+			printf("updater: done: %zu downloaded ok, %zu failed, %zu already up to date\n",
+				succeeded, failed, remote_info.files.size() - outdated.size());
+
+			printf(outdated.empty() ? "No updates found...\n" : "Plutonium update finished...\n");
 		}
 	}
 
