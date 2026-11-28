@@ -268,7 +268,7 @@ namespace utils::nt
 		return std::string(LPSTR(LockResource(handle)), SizeofResource(lib, res));
 	}
 
-	void relaunch_self()
+	uint32_t relaunch_self(const bool wait)
 	{
 		const auto self = utils::nt::library::get_by_address(relaunch_self);
 
@@ -287,8 +287,17 @@ namespace utils::nt
 		               current_dir,
 		               &startup_info, &process_info);
 
+		DWORD exit_code = 0;
+		if (wait && process_info.hProcess && process_info.hProcess != INVALID_HANDLE_VALUE)
+		{
+			WaitForSingleObject(process_info.hProcess, INFINITE);
+			GetExitCodeProcess(process_info.hProcess, &exit_code);
+		}
+
 		if (process_info.hThread && process_info.hThread != INVALID_HANDLE_VALUE) CloseHandle(process_info.hThread);
 		if (process_info.hProcess && process_info.hProcess != INVALID_HANDLE_VALUE) CloseHandle(process_info.hProcess);
+
+		return exit_code;
 	}
 
 	void terminate(const uint32_t code)
