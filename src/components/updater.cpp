@@ -462,7 +462,7 @@ namespace updater
 			return recovery_required;
 		}
 
-		void start()
+		void start(const bool blocking)
 		{
 			if (updating())
 			{
@@ -473,7 +473,7 @@ namespace updater
 			recovery_required = true;
 			try
 			{
-				overlay::run_task("Preparing Plutonium...", [](const overlay::progress& progress)
+				const auto work = [](const overlay::progress& progress)
 				{
 					try
 					{
@@ -525,7 +525,16 @@ namespace updater
 							throw;
 						}
 					}
-				}, { .slot = overlay::task_slot::background });
+				};
+
+				if (blocking)
+				{
+					work(overlay::progress{ overlay::task_slot::foreground });
+				}
+				else
+				{
+					overlay::run_task("Preparing Plutonium...", work, { .slot = overlay::task_slot::background });
+				}
 			}
 			catch (const std::exception& e)
 			{
@@ -590,8 +599,8 @@ namespace updater
 				return;
 			}
 
-			utils::nt::relaunch_self();
-			utils::nt::terminate();
+			// the shortcut's batch file waits for a headless launcher, so that one waits for its replacement
+			utils::nt::terminate(utils::nt::relaunch_self(launcher::get()->headless_));
 		}
 
 		self_cdn_info* parse_cdn_info(const std::string& data)

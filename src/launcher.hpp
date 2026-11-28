@@ -31,6 +31,7 @@ namespace launcher
 	public:
 		bool online_ = false;
 		bool first_start_ = false;
+		bool headless_ = false;
 
 		launch_state state_ = launch_state::idle;
 		game* current_game_;

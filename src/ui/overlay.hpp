@@ -23,6 +23,9 @@ namespace overlay
 		task_slot slot = task_slot::foreground;
 	};
 
+	// called for every progress report, used to print progress without a window
+	void set_listener(std::function<void(const std::string& status, float fraction)> listener);
+
 	bool run_task(std::string title, std::function<void(const progress&)> work, const options& opts = {});
 	bool busy(task_slot slot = task_slot::foreground);
 	void draw();
