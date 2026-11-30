@@ -1,10 +1,8 @@
-# [DOWNLOAD](https://b2.wtf/tools/competitive-launcher)
-
-# Competitive-Pluto-Launcher
+# Competitive-Plutonium-Launcher
 Launcher that downloads a specific version of Plutonium that is strictly designed for competitive games.
 
 ## Installing
-1. Download the `competitive-pluto.exe` file from the `DOWNLOAD` button above.
+1. Download the `competitive-pluto-launcher.exe` file from [here](https://b2.wtf/tools/competitive-launcher).
 2. Use this to run the game from now on.
 
 ## Steam shortcuts
@@ -18,11 +16,8 @@ The launcher creates a shortcut once the game folder is set or detected. The sho
 On Linux, run the launcher under Proton. If closing Steam also closes the launcher, run the launcher directly with Proton in its existing prefix while Steam is closed to apply pending changes. In Steam, choose the same Proton version in each shortcut's **Properties → Compatibility** if Steam has not selected it already. The shortcut reuses the launcher's Proton prefix where the Oldstable files are installed.
 
 ## Planned Features
-- Settings:
-    - Games: Option to download dxvk's `d3d9.dll` to install folder.
-    - Prompt the user to set/edit their in-game name on first start.
-    - Ability to set custom Plutonium install path.
-
-- Misc:
-    - Automatically quarantine any files that should not be in the `raw` folders to prevent accidental invalidations.
-    - Add buttons for each game that link to it's Twitch category, with the text "Watch competitive players here!".
+- Games: Option to download dxvk's `d3d9.dll` to install folder.
+- Prompt the user to set/edit their in-game name on first start.
+- Ability to set custom Plutonium install path.
+- Automatically quarantine any files that should not be in the `raw` folders to prevent accidental invalidations.
+- Add buttons for each game that link to it's Twitch category, with the text "Watch competitive players here!".
