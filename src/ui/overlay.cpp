@@ -38,6 +38,8 @@ namespace overlay
 			clock::time_point started{};
 		};
 
+		std::function<void(const std::string&, float)> listener;
+
 		shared_state& state(task_slot slot)
 		{
 			static auto* foreground = new shared_state;
@@ -153,7 +155,18 @@ namespace overlay
 		std::lock_guard lock(s.mutex);
 		s.status = status;
 		s.fraction = fraction;
+
+		if (listener)
+		{
+			listener(status, fraction);
+		}
+
 		return !s.cancel;
+	}
+
+	void set_listener(std::function<void(const std::string&, float)> callback)
+	{
+		listener = std::move(callback);
 	}
 
 	bool progress::cancelled() const

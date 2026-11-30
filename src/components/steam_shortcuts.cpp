@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "steam_shortcuts.hpp"
+#include <utils/finally.hpp>
 #include <utils/plutonium.hpp>
 #include <utils/steam_shortcut_store.hpp>
 
@@ -80,11 +81,98 @@ namespace steam_shortcuts
 			return escaped;
 		}
 
+		// The batch files fall back to this when the launcher is no longer where it was, so moving it doesn't
+		// stop the updates. Windows tracks where a shell link's target moves, even to another drive. Wine
+		// has no such tracking, so there it's a hard link: the same file under a second name, which stays
+		// valid wherever the original goes on the same filesystem.
+		const wchar_t* launcher_link()
+		{
+			return utils::steam::under_wine() ? L"competitive-pluto.exe" : L"competitive-pluto.lnk";
+		}
+
+		void write_hard_link(const std::filesystem::path& path)
+		{
+			const auto self = utils::nt::library{}.get_path();
+			std::error_code error;
+			if (std::filesystem::equivalent(self, path, error))
+			{
+				return;
+			}
+
+			// on another filesystem there's no link, and no stale launcher left behind either
+			std::filesystem::remove(path, error);
+			if (!CreateHardLinkW(path.c_str(), self.c_str(), nullptr))
+			{
+				printf("Could not link the launcher for the Steam shortcuts (error %lu)\n", GetLastError());
+			}
+		}
+
+		void write_launcher_link(const std::filesystem::path& path)
+		{
+			if (utils::steam::under_wine())
+			{
+				write_hard_link(path);
+				return;
+			}
+
+			using Microsoft::WRL::ComPtr;
+			const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+			const auto uninitialize = utils::finally([com]
+			{
+				if (SUCCEEDED(com))
+				{
+					CoUninitialize();
+				}
+			});
+
+			ComPtr<IShellLinkW> link;
+			ComPtr<IPersistFile> file;
+			const auto self = utils::nt::library{}.get_path();
+			if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&link)))
+				|| FAILED(link->SetPath(self.c_str()))
+				|| FAILED(link.As(&file))
+				|| FAILED(file->Save(path.c_str(), TRUE)))
+			{
+				printf("Could not write the launcher link for the Steam shortcuts\n");
+			}
+		}
+
+		// Prints where the link's launcher is now, or nothing when it's gone (the recycle bin counts as gone).
+		// Kept readable since players may open the batch file. Resolve(5) means no prompts, and save the new path.
+		std::string find_launcher_command()
+		{
+			const auto name = utils::string::convert(launcher_link());
+			return "powershell -NoProfile -NonInteractive -Command \""
+				"[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+				"$item = (New-Object -ComObject Shell.Application).NameSpace((Get-Location).Path).ParseName('" + name + "'); "
+				"if ($item) { $link = $item.GetLink; $link.Resolve(5); "
+				"if ($link.Path -like '*.exe' -and (Test-Path -LiteralPath $link.Path -PathType Leaf)) { $link.Path } }\"";
+		}
+
 		void write_batch(const std::filesystem::path& path, const launcher::game& game,
 			const config::game_settings& settings)
 		{
 			std::string script = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
 				"chcp 65001 >nul\r\ncd /d \"%~dp0\" || exit /b 1\r\n";
+			// Update everything before the game starts. It goes first since it can rename the bootstrapper.
+			const auto launcher = utils::nt::library{}.get_path().u8string();
+			const auto link = utils::string::convert(launcher_link());
+			script += "rem Check for launcher, Plutonium and tool updates before starting the game.\r\n";
+			script += escape_cmd(std::format("set \"launcher={}\"", std::string{ launcher.begin(), launcher.end() }))
+				+ "\r\n";
+			if (utils::steam::under_wine())
+			{
+				script += std::format("rem If the launcher was moved since it last ran, use {}, a hard link to it.\r\n"
+					"if not exist \"%launcher%\" set \"launcher=%~dp0{}\"\r\n", link, link);
+			}
+			else
+			{
+				script += std::format("rem If the launcher was moved since it last ran, ask Windows where {} points now.\r\n",
+					link);
+				script += "if not exist \"%launcher%\" for /f \"delims=\" %%p in ('" + find_launcher_command()
+					+ " 2^>nul') do set \"launcher=%%p\"\r\n";
+			}
+			script += std::format("if exist \"%launcher%\" \"%launcher%\" --headless {} || exit /b 1\r\n", game.id);
 			const std::string standard = "\"bin\\plutonium-bootstrapper-win32.exe\"";
 			const auto target = settings.compatibility_mode
 				? std::format("\"bin\\{}\"", game.vanilla_binary_name) : standard;
@@ -154,18 +242,37 @@ namespace steam_shortcuts
 					disabled_batches.push_back(path);
 				}
 			}
-			if (!disabled_batches.empty() || std::ranges::any_of(shortcuts, &utils::steam::shortcut::enabled))
+			const auto any_enabled = std::ranges::any_of(shortcuts, &utils::steam::shortcut::enabled);
+			if (any_enabled)
+			{
+				write_launcher_link(oldstable / launcher_link());
+			}
+			if (!disabled_batches.empty() || any_enabled)
 			{
 				utils::steam::sync_shortcuts(oldstable, shortcuts);
 				for (const auto& path : disabled_batches)
 				{
 					std::filesystem::remove(path);
 				}
+				if (!any_enabled)
+				{
+					std::error_code error;
+					std::filesystem::remove(oldstable / launcher_link(), error);
+				}
 			}
 			if (missing_folder)
 			{
 				sync_status = "Set a game folder for each enabled Steam shortcut.";
 			}
+		}
+	}
+
+	void refresh_launcher_link()
+	{
+		const auto path = utils::plutonium::get_appdata_path() / launcher_link();
+		if (std::filesystem::exists(path))
+		{
+			write_launcher_link(path);
 		}
 	}
 

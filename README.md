@@ -13,7 +13,7 @@ Sign in to Steam once to create a local profile. Turn on **Steam shortcut** in a
 
 On Windows, **Restart Steam** appears when Steam is holding pending shortcut changes. It asks for confirmation because closing Steam may also close games launched through it. Keep the launcher open while Steam restarts.
 
-The launcher creates a shortcut once the game folder is set or detected. Launch the game once from the launcher to install the Oldstable client. The shortcuts run batch files in `Plutonium-oldstable`. Saving a new username, game folder, or additional arguments refreshes those files.
+The launcher creates a shortcut once the game folder is set or detected. The shortcuts run batch files in `Plutonium-oldstable`, which update the launcher, Plutonium and (if enabled) the game's tools before starting the game. Saving a new username, game folder, or additional arguments refreshes those files.
 
 On Linux, run the launcher under Proton. If closing Steam also closes the launcher, run the launcher directly with Proton in its existing prefix while Steam is closed to apply pending changes. In Steam, choose the same Proton version in each shortcut's **Properties → Compatibility** if Steam has not selected it already. The shortcut reuses the launcher's Proton prefix where the Oldstable files are installed.
 
