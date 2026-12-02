@@ -2,6 +2,7 @@
 
 #include "title_bar.hpp"
 #include "overlay.hpp"
+#include "profiles.hpp"
 #include "settings.hpp"
 #include "resource.hpp"
 
@@ -75,6 +76,17 @@ namespace title_bar
 			const float buttons_x = win_width - button_width * 2.0f;
 			ImVec2 c{};
 
+			if (corner_button("##profiles", buttons_x - button_width * 2.0f, c))
+			{
+				profiles_ui::open();
+			}
+			ImGui::SetItemTooltip("Profiles");
+			draw::rect({ c.x - 9.0f, c.y - 5.0f }, { c.x + 5.0f, c.y + 8.0f }, icon_color, 1.0f, 2.0f);
+			draw::line({ c.x - 5.0f, c.y - 8.0f }, { c.x + 8.0f, c.y - 8.0f }, icon_color);
+			draw::line({ c.x + 8.0f, c.y - 8.0f }, { c.x + 8.0f, c.y + 4.0f }, icon_color);
+			draw::line({ c.x - 6.0f, c.y }, { c.x + 2.0f, c.y }, icon_color);
+			draw::line({ c.x - 6.0f, c.y + 3.0f }, { c.x, c.y + 3.0f }, icon_color);
+
 			// settings
 			if (corner_button("##settings", buttons_x - button_width, c))
 			{
@@ -119,7 +131,7 @@ namespace title_bar
 		const auto progress_x = draw_logo(origin) + 24.0f;
 		draw_top_buttons(win_width);
 
-		const auto buttons_x = win_width - button_width * 3.0f;
+		const auto buttons_x = win_width - button_width * 4.0f;
 		overlay::draw_background({ progress_x, origin.y + 6.0f },
 			std::min(420.0f, origin.x + buttons_x - progress_x - 16.0f));
 

@@ -420,6 +420,27 @@ namespace utils::steam
 		return detected;
 	}
 
+	std::filesystem::path wine_home()
+	{
+		auto home = environment(L"WINEHOMEDIR");
+		// Wine supplies an NT path such as \??\Z:\home\user. Win32 uses the \\?\ prefix.
+		if (home.starts_with("\\??\\"))
+		{
+			home[1] = '\\';
+		}
+
+		std::error_code error;
+		auto path = std::filesystem::path(std::u8string(home.begin(), home.end()));
+		if (path.is_absolute() && std::filesystem::is_directory(path, error))
+		{
+			return path;
+		}
+
+		home = environment(L"HOME");
+		path = home.starts_with('/') ? from_unix_path(home) : std::filesystem::path{};
+		return !path.empty() && std::filesystem::is_directory(path, error) ? path : std::filesystem::path{};
+	}
+
 	std::filesystem::path shortcut_root()
 	{
 		if (!under_wine())

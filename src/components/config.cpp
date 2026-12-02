@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "config.hpp"
+#include "profiles.hpp"
 
 #include <utils/plutonium.hpp>
 #include <utils/json_struct.hpp>
@@ -32,32 +33,49 @@ namespace config
 
 	void save()
 	{
-		const auto path = get_config_path();
-		const auto json = JS::serializeStruct(info);
-		utils::io::write_file(path, json);
+		profiles::save();
+	}
+
+	bool save_live()
+	{
+		return utils::io::write_file_atomically(get_config_path(), JS::serializeStruct(info));
 	}
 
 	bool load()
 	{
 		const auto path = get_config_path();
-		if (!utils::io::file_exists(path))
+		const auto exists = utils::io::file_exists(path);
+		bool valid = false;
+		try
+		{
+			if (exists)
+			{
+				const auto data = utils::io::read_file(path);
+				JS::ParseContext context(data);
+				user_config live;
+				if (context.parseTo(live) == JS::Error::NoError)
+				{
+					info = std::move(live);
+					valid = true;
+				}
+			}
+		}
+		catch (...)
+		{
+		}
+
+		if (profiles::load(valid))
+		{
+			return true;
+		}
+
+		if (!exists)
 		{
 			save();
 			launcher::get()->first_start_ = true;
 			return true;
 		}
 
-		try
-		{
-			const auto data = utils::io::read_file(path);
-			JS::ParseContext context(data);
-			context.parseTo(info);
-		}
-		catch (...)
-		{
-			return false;
-		}
-
-		return true;
+		return valid;
 	}
 }

@@ -38,4 +38,5 @@ namespace launcher
 	};
 
 	launcher* get();
+	void set_game_selection(const std::string& id);
 }

@@ -1,0 +1,425 @@
+#include <std_include.hpp>
+
+#include "profiles.hpp"
+#include "steam_shortcuts.hpp"
+
+#include <ui/overlay.hpp>
+#include <utils/finally.hpp>
+#include <utils/steam_shortcut_store.hpp>
+
+namespace profiles
+{
+	namespace
+	{
+		unsigned int loaded_profile = 0;
+		bool can_save_snapshot = false;
+
+		void log(const std::string& message)
+		{
+			const auto line = std::format("Profiles: {}\n", message);
+			std::fprintf(stderr, "%s", line.c_str());
+			OutputDebugStringA(line.c_str());
+		}
+
+		const std::filesystem::path& directory()
+		{
+			static const auto path = []
+			{
+				if (utils::steam::under_wine())
+				{
+					const auto home = utils::steam::wine_home();
+					if (!home.empty())
+					{
+						return home / ".competitive-plutonium-launcher";
+					}
+
+					log("Could not resolve the Wine home directory. Using LocalAppData.");
+				}
+
+				PWSTR appdata = nullptr;
+				if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &appdata)))
+				{
+					throw std::runtime_error("Could not find LocalAppData.");
+				}
+
+				const auto free_path = utils::finally([&] { CoTaskMemFree(appdata); });
+				return std::filesystem::path(appdata) / "competitive-plutonium-launcher";
+			}();
+			return path;
+		}
+
+		auto lock_store()
+		{
+			std::filesystem::create_directories(directory());
+			const auto path = directory() / "state.lock";
+			const auto handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+				FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+			if (handle == INVALID_HANDLE_VALUE)
+			{
+				throw std::runtime_error("Could not open the profile store.");
+			}
+
+			OVERLAPPED range{};
+			if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range))
+			{
+				CloseHandle(handle);
+				throw std::runtime_error("Could not lock the profile store.");
+			}
+
+			return utils::finally([handle]
+			{
+				OVERLAPPED range{};
+				UnlockFileEx(handle, 0, 1, 0, &range);
+				CloseHandle(handle);
+			});
+		}
+
+		std::filesystem::path state_path()
+		{
+			return directory() / "state.json";
+		}
+
+		std::filesystem::path snapshot_path(const unsigned int id)
+		{
+			return directory() / std::format("profile-{}.json", id);
+		}
+
+		template <typename T>
+		bool read_json(const std::filesystem::path& path, T& value)
+		{
+			std::string data;
+			if (!utils::io::read_file(path, &data))
+			{
+				return false;
+			}
+
+			// ParseContext reads one value. Check the entire file before accepting it.
+			rapidjson::Document document;
+			document.Parse<rapidjson::kParseValidateEncodingFlag>(data.data(), data.size());
+			if (!document.IsObject() || data.find('\0') != std::string::npos)
+			{
+				return false;
+			}
+
+			JS::ParseContext context(data);
+			return context.parseTo(value) == JS::Error::NoError;
+		}
+
+		index read_index()
+		{
+			index state;
+			if (!read_json(state_path(), state) || !state.active
+				|| std::ranges::find(state.entries, state.active, &entry::id) == state.entries.end())
+			{
+				throw std::runtime_error("The profile index could not be read.");
+			}
+
+			std::unordered_set<unsigned int> ids;
+			for (const auto& item : state.entries)
+			{
+				if (!item.id || item.id >= state.next_id || item.name.empty() || !ids.insert(item.id).second)
+				{
+					throw std::runtime_error("The profile index has invalid entries.");
+				}
+			}
+			return state;
+		}
+
+		void write_index(const index& state)
+		{
+			if (!utils::io::write_file_atomically(state_path(), JS::serializeStruct(state)))
+			{
+				throw std::runtime_error("Could not save the profile index.");
+			}
+		}
+
+		void write_snapshot(const unsigned int id, const config::user_config& settings)
+		{
+			const auto data = JS::serializeStruct(settings);
+			rapidjson::Document document;
+			document.Parse(data.data(), data.size());
+			if (!document.IsObject())
+			{
+				throw std::runtime_error("Could not serialize the profile settings.");
+			}
+
+			// Migration is a one-time launcher action. The index keeps its state across profiles.
+			document.RemoveMember("migrated_pluto_files");
+			rapidjson::StringBuffer buffer;
+			rapidjson::Writer<rapidjson::StringBuffer> writer(buffer);
+			if (!document.Accept(writer)
+				|| !utils::io::write_file_atomically(snapshot_path(id), { buffer.GetString(), buffer.GetSize() }))
+			{
+				throw std::runtime_error("Could not save the profile settings.");
+			}
+		}
+
+		unsigned int add_profile(index& state, std::string name)
+		{
+			// IDs are independent of display names and never reused by a valid index.
+			while (state.next_id < UINT_MAX)
+			{
+				const auto id = state.next_id++;
+				if (!std::filesystem::exists(snapshot_path(id)))
+				{
+					write_snapshot(id, config::info);
+					state.entries.push_back({ id, std::move(name) });
+					return id;
+				}
+			}
+			throw std::runtime_error("No profile IDs are available.");
+		}
+
+		std::wstring wide_name(const std::string& name)
+		{
+			const auto bytes = static_cast<int>(name.size());
+			const auto length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), bytes, nullptr, 0);
+			std::wstring result(length, L'\0');
+			if (length)
+			{
+				MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), bytes, result.data(), length);
+			}
+			return result;
+		}
+
+		std::string validate_name(const index& state, std::string name, const unsigned int ignored_id = 0)
+		{
+			constexpr auto whitespace = " \t\r\n\v\f";
+			const auto first = name.find_first_not_of(whitespace);
+			if (first == std::string::npos)
+			{
+				throw std::runtime_error("Enter a profile name.");
+			}
+
+			name = name.substr(first, name.find_last_not_of(whitespace) - first + 1);
+			const auto wide = wide_name(name);
+			if (wide.empty() || wide.size() > 48 || std::ranges::any_of(name, [](const unsigned char c)
+				{ return c < 32 || c == 127; }))
+			{
+				throw std::runtime_error("Use up to 48 characters without control characters.");
+			}
+
+			for (const auto& item : state.entries)
+			{
+				const auto existing = wide_name(item.name);
+				if (item.id != ignored_id
+					&& CompareStringOrdinal(wide.c_str(), -1, existing.c_str(), -1, TRUE) == CSTR_EQUAL)
+				{
+					throw std::runtime_error("A profile with that name already exists.");
+				}
+			}
+			return name;
+		}
+
+		auto find_entry(index& state, const unsigned int id)
+		{
+			const auto item = std::ranges::find(state.entries, id, &entry::id);
+			if (item == state.entries.end())
+			{
+				throw std::runtime_error("That profile no longer exists.");
+			}
+			return item;
+		}
+
+		void check_active(const index& state)
+		{
+			if (state.active != loaded_profile)
+			{
+				throw std::runtime_error("Another launcher changed the active profile. Reopen this launcher.");
+			}
+		}
+	}
+
+	bool load(const bool live_config_valid)
+	{
+		try
+		{
+			const auto lock = lock_store();
+			if (!std::filesystem::exists(state_path()))
+			{
+				index state;
+				state.active = add_profile(state, "Default");
+				state.migrated_pluto_files = config::info.migrated_pluto_files;
+				write_index(state);
+				loaded_profile = state.active;
+				can_save_snapshot = true;
+				return false;
+			}
+
+			const auto state = read_index();
+			loaded_profile = state.active;
+			const auto migrated = config::info.migrated_pluto_files || state.migrated_pluto_files;
+			can_save_snapshot = live_config_valid;
+			config::user_config settings;
+			if (!read_json(snapshot_path(state.active), settings))
+			{
+				config::info.migrated_pluto_files = migrated;
+				log("The active profile could not be read. Keeping the live settings.");
+				return false;
+			}
+
+			settings.migrated_pluto_files = migrated;
+			const auto refresh_live = !live_config_valid
+				|| JS::serializeStruct(config::info) != JS::serializeStruct(settings);
+			config::info = std::move(settings);
+			can_save_snapshot = true;
+			if (refresh_live && !config::save_live())
+			{
+				log("Could not refresh launcher-config.json from the active profile.");
+			}
+			return true;
+		}
+		catch (const std::exception& e)
+		{
+			log(e.what());
+			return false;
+		}
+	}
+
+	void save()
+	{
+		try
+		{
+			if (loaded_profile)
+			{
+				const auto lock = lock_store();
+				auto state = read_index();
+				check_active(state);
+				if (!can_save_snapshot)
+				{
+					throw std::runtime_error("Could not recover the active settings. Switch to a readable profile before saving.");
+				}
+
+				if (config::info.migrated_pluto_files && !state.migrated_pluto_files)
+				{
+					state.migrated_pluto_files = true;
+					write_index(state);
+				}
+				write_snapshot(state.active, config::info);
+				if (!config::save_live())
+				{
+					throw std::runtime_error("Could not save launcher-config.json.");
+				}
+			}
+			else if (!config::save_live())
+			{
+				throw std::runtime_error("Could not save launcher-config.json.");
+			}
+		}
+		catch (const std::exception& e)
+		{
+			log(e.what());
+		}
+	}
+
+	index list()
+	{
+		const auto lock = lock_store();
+		auto state = read_index();
+		check_active(state);
+		return state;
+	}
+
+	unsigned int create(std::string name)
+	{
+		const auto lock = lock_store();
+		auto state = read_index();
+		check_active(state);
+		const auto id = add_profile(state, validate_name(state, std::move(name)));
+		write_index(state);
+		return id;
+	}
+
+	void rename(const unsigned int id, std::string name)
+	{
+		const auto lock = lock_store();
+		auto state = read_index();
+		check_active(state);
+		find_entry(state, id)->name = validate_name(state, std::move(name), id);
+		write_index(state);
+	}
+
+	void remove(const unsigned int id)
+	{
+		const auto lock = lock_store();
+		auto state = read_index();
+		check_active(state);
+		if (id == state.active || state.entries.size() == 1)
+		{
+			throw std::runtime_error("The active or last profile cannot be deleted.");
+		}
+
+		state.entries.erase(find_entry(state, id));
+		write_index(state);
+		if (!utils::io::remove_file(snapshot_path(id)))
+		{
+			log("Could not remove the deleted profile's settings file.");
+		}
+	}
+
+	bool switching_blocked()
+	{
+		return overlay::busy(overlay::task_slot::foreground) || overlay::busy(overlay::task_slot::background);
+	}
+
+	void switch_to(const unsigned int id)
+	{
+		if (switching_blocked())
+		{
+			throw std::runtime_error("Wait for the current launch or update to finish.");
+		}
+
+		bool saved_live = false;
+		{
+			const auto lock = lock_store();
+			auto state = read_index();
+			check_active(state);
+			if (id == state.active)
+			{
+				return;
+			}
+
+			config::user_config settings;
+			if (!read_json(snapshot_path(find_entry(state, id)->id), settings))
+			{
+				throw std::runtime_error("That profile's settings file is missing or corrupt.");
+			}
+
+			if (can_save_snapshot)
+			{
+				write_snapshot(state.active, config::info);
+			}
+
+			state.active = id;
+			state.migrated_pluto_files |= config::info.migrated_pluto_files;
+			settings.migrated_pluto_files = state.migrated_pluto_files;
+			write_index(state);
+			config::info = std::move(settings);
+			loaded_profile = id;
+			can_save_snapshot = true;
+
+			// The snapshot and index are already committed. Publish the live copy under the same lock.
+			try
+			{
+				saved_live = config::save_live();
+			}
+			catch (const std::exception& e)
+			{
+				log(e.what());
+			}
+		}
+
+		apply_switched_config();
+		if (!saved_live)
+		{
+			throw std::runtime_error("Profile switched, but launcher-config.json could not be updated.");
+		}
+	}
+
+	void apply_switched_config()
+	{
+		// Run settings-change hooks here after the new profile is active.
+		launcher::set_game_selection(config::info.last_game);
+		steam_shortcuts::sync();
+	}
+}

@@ -427,6 +427,14 @@ namespace settings
 		opened_frame = ImGui::GetFrameCount();
 	}
 
+	void close_settings()
+	{
+		if (open)
+		{
+			close();
+		}
+	}
+
 	void open_game_settings(const launcher::game& game)
 	{
 		save_config();

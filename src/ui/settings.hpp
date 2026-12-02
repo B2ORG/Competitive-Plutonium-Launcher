@@ -84,6 +84,7 @@ namespace settings
 	};
 
 	void open_settings();
+	void close_settings();
 	void open_game_settings(const launcher::game& game);
 	void draw();
 }
