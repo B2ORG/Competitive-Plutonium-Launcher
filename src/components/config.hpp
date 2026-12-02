@@ -46,6 +46,8 @@ namespace config
 
 	// saves the active profile and launcher-config.json
 	bool save();
+	// why the last save() failed, empty after a successful one
+	const std::string& save_error();
 	// launcher-config.json only
 	bool save_live(const user_config& settings = info);
 	bool load();

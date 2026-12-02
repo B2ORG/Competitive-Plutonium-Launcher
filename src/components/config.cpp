@@ -36,6 +36,11 @@ namespace config
 		return profiles::save();
 	}
 
+	const std::string& save_error()
+	{
+		return profiles::save_error();
+	}
+
 	bool save_live(const user_config& settings)
 	{
 		return utils::io::write_file_atomically(get_config_path(), JS::serializeStruct(settings));

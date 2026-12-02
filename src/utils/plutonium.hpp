@@ -2,6 +2,7 @@
 
 namespace utils::plutonium
 {
+	std::filesystem::path get_local_appdata();
 	std::filesystem::path get_launcher_data_path();
 	std::filesystem::path get_regular_install_path();
 	std::filesystem::path get_install_path(const config::user_config& settings = config::info);

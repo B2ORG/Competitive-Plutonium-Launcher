@@ -7,6 +7,7 @@
 #include "resource.hpp"
 
 #include "components/window.hpp"
+#include "components/profiles.hpp"
 
 #include <utils/imgui/draw.hpp>
 #include <version.hpp>
@@ -80,7 +81,11 @@ namespace title_bar
 			{
 				profiles_ui::open();
 			}
-			ImGui::SetItemTooltip("Profiles");
+			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+			{
+				const auto& name = profiles::active_name();
+				ImGui::SetTooltip("%s", name.empty() ? "Profiles" : std::format("Profile: {}", name).c_str());
+			}
 			draw::rect({ c.x - 9.0f, c.y - 5.0f }, { c.x + 5.0f, c.y + 8.0f }, icon_color, 1.0f, 2.0f);
 			draw::line({ c.x - 5.0f, c.y - 8.0f }, { c.x + 8.0f, c.y - 8.0f }, icon_color);
 			draw::line({ c.x + 8.0f, c.y - 8.0f }, { c.x + 8.0f, c.y + 4.0f }, icon_color);

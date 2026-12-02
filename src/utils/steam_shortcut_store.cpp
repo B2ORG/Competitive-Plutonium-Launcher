@@ -9,12 +9,6 @@ namespace utils::steam
 {
 	namespace
 	{
-		std::string utf8_path(const std::filesystem::path& path)
-		{
-			const auto value = path.u8string();
-			return { value.begin(), value.end() };
-		}
-
 		std::string environment(const wchar_t* name)
 		{
 			const auto size = GetEnvironmentVariableW(name, nullptr, 0);
@@ -29,7 +23,7 @@ namespace utils::steam
 				return {};
 			}
 			value.resize(count);
-			return utf8_path(value);
+			return io::path_to_utf8(value);
 		}
 
 		std::filesystem::path from_unix_path(const std::string& path)
@@ -82,7 +76,7 @@ namespace utils::steam
 			const auto cmd = std::filesystem::path(system_directory.data()) / "cmd.exe";
 			if (!under_wine())
 			{
-				return { utf8_path(cmd), utf8_path(directory), {} };
+				return { io::path_to_utf8(cmd), io::path_to_utf8(directory), {} };
 			}
 
 			auto target = to_unix_path(cmd);
@@ -279,10 +273,10 @@ namespace utils::steam
 					{
 						if (!only.empty())
 						{
-						if (!required)
-						{
-							return {};
-						}
+							if (!required)
+							{
+								return {};
+							}
 							throw std::runtime_error("Sign in to the Steam account you want to use first.");
 						}
 						only = entry.path();

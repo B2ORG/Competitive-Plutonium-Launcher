@@ -124,6 +124,7 @@ namespace launcher
 							ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
 							game_page::draw();
 							settings::draw();
+							profiles_ui::draw();
 						}
 						else if (!overlay::busy())
 						{
@@ -131,7 +132,6 @@ namespace launcher
 						}
 					}
 					overlay::draw();
-					profiles_ui::draw();
 				}
 			}
 

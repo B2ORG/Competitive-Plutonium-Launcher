@@ -2,6 +2,7 @@
 
 #include "dxvk.hpp"
 
+#include "profiles.hpp"
 #include "ui/overlay.hpp"
 #include <utils/finally.hpp>
 #include <utils/http.hpp>
@@ -89,11 +90,24 @@ namespace dxvk
 			return obj.HasMember(name) && obj[name].IsBool() && obj[name].GetBool();
 		}
 
+		// The release list is fetched once per launcher run, GitHub limits unauthenticated requests.
+		std::string get_release_list(const overlay::progress& progress)
+		{
+			static std::mutex mutex;
+			static std::string cached;
+
+			const std::lock_guard lock(mutex);
+			if (cached.empty())
+			{
+				cached = fetch(std::string{ release_api }, "Checking DXVK releases...", 4 * 1024 * 1024, progress);
+			}
+			return cached;
+		}
+
 		// Newest stable release whose tag is v<major>.*, e.g. v3.2 for "3.x" or v1.10.3 for "1.x".
 		release get_release(const char major, const overlay::progress& progress)
 		{
-			const auto body = fetch(std::string{ release_api },
-				"Checking DXVK releases...", 4 * 1024 * 1024, progress);
+			const auto body = get_release_list(progress);
 			rapidjson::Document json;
 			if (json.Parse(body.data(), body.size()).HasParseError() || !json.IsArray())
 			{
@@ -424,17 +438,6 @@ namespace dxvk
 			return sha256(bytes) == candidate->hash ? &*candidate : nullptr;
 		}
 
-		std::filesystem::path path_from_utf8(const std::string& path)
-		{
-			return std::filesystem::path(std::u8string(path.begin(), path.end()));
-		}
-
-		std::string path_to_utf8(const std::filesystem::path& path)
-		{
-			const auto utf8 = path.u8string();
-			return std::string(utf8.begin(), utf8.end());
-		}
-
 		file_handle create_stage(const std::filesystem::path& directory)
 		{
 			GUID guid{};
@@ -498,17 +501,26 @@ namespace dxvk
 				return {};
 			}
 			const std::string bytes{ std::istreambuf_iterator<char>(stream), {} };
+			stream.close();
 			game_state state;
 			JS::ParseContext context(bytes);
 			if (context.parseTo(state) != JS::Error::NoError)
 			{
-				throw std::runtime_error("Could not read DXVK's ownership records.");
+				// Set the file aside. An unknown d3d9.dll is then kept rather than deleted.
+				auto corrupt = path;
+				corrupt += ".corrupt";
+				std::error_code ec;
+				std::filesystem::rename(path, corrupt, ec);
+				printf("dxvk: ownership records were unreadable, moved them to %s\n",
+					utils::io::path_to_utf8(corrupt).c_str());
+				return {};
 			}
 			return state;
 		}
 
 		void save_state(const std::filesystem::path& path, const game_state& state)
 		{
+			std::filesystem::create_directories(path.parent_path());
 			const auto stage = create_stage(path.parent_path());
 			bool saved = false;
 			const auto discard = utils::finally([&]
@@ -523,20 +535,73 @@ namespace dxvk
 			saved = true;
 		}
 
-		void clean_previous_folders(game_state& state, const std::string& current_folder)
+		std::string canonical_folder(const std::string& folder)
+		{
+			const auto path = utils::io::path_from_utf8(folder);
+			std::error_code error;
+			if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
+			{
+				return {};
+			}
+			const auto canonical = std::filesystem::canonical(path, error);
+			return error ? std::string{} : utils::io::path_to_utf8(canonical);
+		}
+
+		// Game folders where some profile has DXVK selected for this game. Profiles can share a
+		// folder or use different ones; a DLL another profile relies on stays in place.
+		std::optional<std::unordered_set<std::string>> folders_in_use(const std::string& game_id)
+		{
+			try
+			{
+				std::unordered_set<std::string> folders;
+				for (const auto& settings : profiles::read_all_settings())
+				{
+					const auto game = std::ranges::find(settings.games, game_id, &config::game_settings::id);
+					if (game != settings.games.end() && branch_major(game->dxvk_branch) != '\0')
+					{
+						folders.insert(canonical_folder(game->install_path));
+					}
+				}
+				return folders;
+			}
+			catch (const std::exception& e)
+			{
+				printf("dxvk: could not read the other profiles (%s), keeping their DLLs\n", e.what());
+				return std::nullopt;
+			}
+		}
+
+		// Removes owned DLLs outside the folder this profile uses, and from that folder too when
+		// the profile has no DXVK. The profile's own folder always follows its own choice.
+		void clean_previous_folders(game_state& state, const std::string& game_id, const std::string& current_folder,
+			const bool keep_current)
 		{
 			std::unordered_set<std::string> folders;
 			for (const auto& item : state.files)
 			{
-				if (item.folder != current_folder)
+				if (item.folder != current_folder || !keep_current)
 				{
 					folders.insert(item.folder);
 				}
 			}
+			if (folders.empty())
+			{
+				return;
+			}
+
+			const auto in_use = folders_in_use(game_id);
+			if (!in_use)
+			{
+				return;
+			}
+			std::erase_if(folders, [&](const std::string& folder)
+			{
+				return folder != current_folder && in_use->contains(folder);
+			});
 
 			for (const auto& folder : folders)
 			{
-				const auto path = path_from_utf8(folder);
+				const auto path = utils::io::path_from_utf8(folder);
 				std::error_code error;
 				if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
 				{
@@ -558,7 +623,13 @@ namespace dxvk
 			return utils::plutonium::get_launcher_data_path() / std::format("launcher-dxvk-{}.json", game_id);
 		}
 
-		void sync_game(const config::game_settings& settings, const overlay::progress& progress)
+		bool has_branch(const std::string& version, const char major)
+		{
+			return version.starts_with(std::string{ 'v', major, '.' });
+		}
+
+		void sync_game(const config::game_settings& settings, const bool online, const bool check_updates,
+			const overlay::progress& progress)
 		{
 			const auto major = branch_major(settings.dxvk_branch);
 			const auto enabled = major != '\0';
@@ -576,9 +647,7 @@ namespace dxvk
 			}
 
 			std::filesystem::path directory;
-			const auto& path = settings.install_path;
-			const auto valid_utf8 = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
-			const auto configured = valid_utf8 ? path_from_utf8(path) : std::filesystem::path(path);
+			const auto configured = utils::io::path_from_utf8(settings.install_path);
 			std::error_code error;
 			if (configured.is_absolute() && std::filesystem::is_directory(configured, error))
 			{
@@ -589,7 +658,7 @@ namespace dxvk
 				throw std::runtime_error("Set a valid game folder before installing DXVK.");
 			}
 
-			const auto folder = path_to_utf8(directory);
+			const auto folder = utils::io::path_to_utf8(directory);
 			auto existing = directory.empty() ? file_handle{} : open_dll(directory / dll_name);
 			const auto matched = find_owner(state, {}, existing);
 			const auto relocated = matched && matched->folder != folder;
@@ -605,7 +674,7 @@ namespace dxvk
 			}
 
 			const auto before = state.files.size();
-			clean_previous_folders(state, enabled ? folder : std::string{});
+			clean_previous_folders(state, settings.id, folder, enabled);
 			if (relocated || state.files.size() != before)
 			{
 				save_state(state_path, state);
@@ -620,7 +689,33 @@ namespace dxvk
 				throw std::runtime_error("Kept the existing unmanaged d3d9.dll.");
 			}
 
-			const auto version = get_release(major, progress);
+			const auto has_selected = has_branch(old_version, major);
+			if (has_selected && (!check_updates || !online))
+			{
+				return;
+			}
+			if (!online)
+			{
+				throw std::runtime_error(old_version.empty()
+					? std::format("{} will be installed once the launcher is online.", settings.dxvk_branch)
+					: std::format("{} will be installed once the launcher is online, {} is still in use.",
+						settings.dxvk_branch, old_version));
+			}
+
+			release version;
+			try
+			{
+				version = get_release(major, progress);
+			}
+			catch (const std::exception& e)
+			{
+				if (!has_selected || progress.cancelled())
+				{
+					throw;
+				}
+				printf("dxvk: could not check for updates, keeping %s (%s)\n", old_version.c_str(), e.what());
+				return;
+			}
 			if (old_version == version.tag)
 			{
 				printf("dxvk: %s is already installed for %s\n", version.tag.c_str(), settings.id.c_str());
@@ -686,9 +781,9 @@ namespace dxvk
 	}
 
 	std::string sync(const config::game_settings& settings, const bool online,
-		const overlay::progress& progress)
+		const overlay::progress& progress, const bool check_updates)
 	{
-		if (utils::steam::under_wine() || progress.cancelled() || (!settings.dxvk_branch.empty() && !online))
+		if (utils::steam::under_wine() || progress.cancelled())
 		{
 			return {};
 		}
@@ -700,13 +795,24 @@ namespace dxvk
 			{
 				throw file_error("Could not coordinate DXVK updates");
 			}
-			const auto status = WaitForSingleObject(mutex.get(), 0);
+
+			// another launcher (GUI or a Steam shortcut) may be updating DXVK right now
+			const auto deadline = std::chrono::steady_clock::now() + 2min;
+			auto status = WaitForSingleObject(mutex.get(), 0);
+			while (status == WAIT_TIMEOUT && std::chrono::steady_clock::now() < deadline)
+			{
+				if (!progress("Waiting for another DXVK update...", -1.0f))
+				{
+					return {};
+				}
+				status = WaitForSingleObject(mutex.get(), 250);
+			}
 			if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED)
 			{
-				throw std::runtime_error("Another DXVK update is already running.");
+				throw std::runtime_error("Another DXVK update is still running.");
 			}
 			const auto unlock = utils::finally([&] { ReleaseMutex(mutex.get()); });
-			sync_game(settings, progress);
+			sync_game(settings, online, check_updates, progress);
 		}
 		catch (const std::exception& e)
 		{
@@ -718,6 +824,7 @@ namespace dxvk
 		}
 		return {};
 	}
+
 	namespace
 	{
 		struct synced_settings
@@ -748,6 +855,12 @@ namespace dxvk
 			return !settings.dxvk_branch.empty() || std::filesystem::exists(get_state_path(settings.id), ec);
 		}
 
+		config::game_settings get_settings(const std::string& game_id)
+		{
+			const auto it = std::ranges::find(config::info.games, game_id, &config::game_settings::id);
+			return it != config::info.games.end() ? *it : config::game_settings{ .id = game_id };
+		}
+
 		void enqueue(const std::string& game_id, const bool visible)
 		{
 			if (std::ranges::find(queued, game_id) == queued.end())
@@ -761,8 +874,9 @@ namespace dxvk
 
 	void queue_startup()
 	{
-		for (const auto& settings : config::info.games)
+		for (const auto* game : launcher::get()->get_supported_games())
 		{
+			const auto settings = get_settings(game->id);
 			last_settings[settings.id] = snapshot(settings);
 			if (needs_sync(settings))
 			{
@@ -773,8 +887,9 @@ namespace dxvk
 
 	void on_settings_saved()
 	{
-		for (const auto& settings : config::info.games)
+		for (const auto* game : launcher::get()->get_supported_games())
 		{
+			const auto settings = get_settings(game->id);
 			auto& last = last_settings[settings.id];
 			const auto current = snapshot(settings);
 			if (last == current)
@@ -802,11 +917,7 @@ namespace dxvk
 		std::vector<config::game_settings> games;
 		for (const auto& id : queued)
 		{
-			const auto it = std::ranges::find(config::info.games, id, &config::game_settings::id);
-			if (it != config::info.games.end())
-			{
-				games.push_back(*it);
-			}
+			games.push_back(get_settings(id));
 		}
 
 		const auto visible = queued_visible;

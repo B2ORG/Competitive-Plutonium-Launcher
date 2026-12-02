@@ -50,23 +50,6 @@ namespace bootstrapper
 			}
 		}
 
-		std::wstring widen_launch_args(const std::string& args, const UINT code_page = CP_ACP)
-		{
-			const auto size = static_cast<int>(args.size());
-			const auto flags = code_page == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
-			std::wstring wide(MultiByteToWideChar(code_page, flags, args.data(), size, nullptr, 0), L'\0');
-			if (!wide.empty())
-			{
-				MultiByteToWideChar(code_page, flags, args.data(), size, wide.data(), static_cast<int>(wide.size()));
-			}
-			else if (code_page == CP_UTF8 && !args.empty())
-			{
-				// Existing Windows library discovery can store paths in the system code page.
-				return widen_launch_args(args);
-			}
-			return wide;
-		}
-
 		std::wstring quote_argument(const std::wstring_view value)
 		{
 			std::wstring result = L"\"";
@@ -84,6 +67,16 @@ namespace bootstrapper
 			}
 			result.append(2 * backslashes, L'\\');
 			return result + L'"';
+		}
+
+		// The same command line for PLAY and for Steam shortcuts
+		std::wstring build_launch_args(const std::string& binary_name, const config::game_settings& settings,
+			const std::string& username)
+		{
+			return std::format(
+				L"{} {} -lan +name {} +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
+				utils::string::from_utf8(binary_name), quote_argument(utils::string::from_utf8(settings.install_path)),
+				quote_argument(utils::string::from_utf8(username)), utils::string::from_utf8(settings.additional_args));
 		}
 
 		HANDLE launch(const std::string& vanilla_binary_name, const bool compatibility_mode, const std::wstring& args)
@@ -190,11 +183,7 @@ namespace bootstrapper
 
 	int run_shortcut(const launcher::game& game, const config::game_settings& settings)
 	{
-		const auto args = std::format(
-			L"{} {} -lan +name {} +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
-			widen_launch_args(game.binary_name), quote_argument(widen_launch_args(settings.install_path, CP_UTF8)),
-			quote_argument(widen_launch_args(config::info.username, CP_UTF8)),
-			widen_launch_args(settings.additional_args, CP_UTF8));
+		const auto args = build_launch_args(game.binary_name, settings, config::info.username);
 		const auto process = launch(game.vanilla_binary_name, settings.compatibility_mode, args);
 		if (!process)
 		{
@@ -219,15 +208,17 @@ namespace bootstrapper
 
 		// attempt to get steam folder
 		auto& game_settings = config::get_game_settings(game->id);
-		const auto had_game_folder = !game_settings.install_path.empty();
-
 		if (game_settings.install_path.empty())
 		{
-			game_settings.install_path = find_game_folder(*game).generic_string();
+			game_settings.install_path = utils::io::path_to_utf8(find_game_folder(*game), true);
 			if (!game_settings.install_path.empty())
 			{
-				config::save();
-				if (game_settings.steam_shortcut)
+				if (!config::save())
+				{
+					// still launches with the detected folder, the next PLAY detects it again
+					printf("bootstrapper: could not save the detected game folder\n");
+				}
+				else if (game_settings.steam_shortcut)
 				{
 					steam_shortcuts::sync();
 				}
@@ -239,16 +230,12 @@ namespace bootstrapper
 		const auto color = game->color;
 		const auto binary_name = game->binary_name;
 		const auto vanilla_binary_name = game->vanilla_binary_name;
-		const auto username = config::info.username;
 		const auto close_on_launch = config::info.close_on_launch;
 		const auto game_id = game->id;
 		const auto online = launcher::get()->online_;
 		const auto auto_patch_updates = config::info.auto_patch_updates;
 		const auto settings = config::get_game_settings(game->id);
-
-		// DXVK is applied when settings change and on launcher start. The only gap is
-		// a game folder that was detected just now, so install it before this launch.
-		const auto sync_dxvk = !had_game_folder && !settings.install_path.empty() && !settings.dxvk_branch.empty();
+		const auto profile_settings = config::info;
 
 		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
 		{
@@ -256,13 +243,16 @@ namespace bootstrapper
 			{
 				utils::plutonium::require_install_path();
 
-				const auto dxvk_warning = sync_dxvk ? dxvk::sync(settings, online, progress) : std::string{};
+				// Profiles can share a game folder with different DXVK choices (a Steam shortcut may have
+				// started another profile), so put this profile's choice in place. Updates are checked
+				// on launcher start and when settings change.
+				const auto dxvk_warning = dxvk::sync(settings, online, progress, false);
 				if (!dxvk_warning.empty() && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
 				{
 					return;
 				}
 
-				tools::reconcile(online, progress, auto_patch_updates ? game_id : std::string{});
+				tools::reconcile(profile_settings, online, progress, auto_patch_updates ? game_id : std::string{});
 				if (progress.cancelled())
 				{
 					return;
@@ -273,10 +263,8 @@ namespace bootstrapper
 					return;
 				}
 
-				const auto args = std::format(
-					"{} \"{}\" -lan +name \"{}\" +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
-					binary_name, settings.install_path, username, settings.additional_args);
-				const auto process = launch(vanilla_binary_name, settings.compatibility_mode, widen_launch_args(args));
+				const auto args = build_launch_args(binary_name, settings, profile_settings.username);
+				const auto process = launch(vanilla_binary_name, settings.compatibility_mode, args);
 				if (!process)
 				{
 					progress("Could not start the game", 0.0f);

@@ -1,7 +1,10 @@
 #include <std_include.hpp>
 
 #include "name_prompt.hpp"
+#include "popup.hpp"
 #include "title_bar.hpp"
+
+#include "components/window.hpp"
 
 #include "components/steam_shortcuts.hpp"
 
@@ -28,7 +31,7 @@ namespace name_prompt
 		bool draw_content()
 		{
 			ImGui::PushFont(fonts::get(fonts::font_type::bold), 24.0f);
-			ImGui::TextUnformatted("Set your in-game name");
+			ImGui::TextUnformatted("SET YOUR IN-GAME NAME");
 			ImGui::PopFont();
 			ImGui::Separator();
 
@@ -44,35 +47,36 @@ namespace name_prompt
 			std::string username = name_buffer.data();
 			utils::string::trim(username);
 
-			ImGui::BeginDisabled(username.empty());
-			ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(37, 99, 235, 255));
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(59, 130, 246, 255));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(29, 78, 216, 255));
-			const auto save_clicked = ImGui::Button("Save name", { 120.0f, 0.0f });
-			ImGui::PopStyleColor(3);
-			ImGui::EndDisabled();
+			const auto buttons = ImGui::GetCursorScreenPos();
+			const auto save_clicked = popup::button("##save_name", buttons, 110.0f, "SAVE",
+				popup::primary, !username.empty());
+			const auto skip_clicked = can_skip
+				&& popup::button("##skip_name", { buttons.x + 118.0f, buttons.y }, 90.0f, "SKIP");
 
 			const auto enter_pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false)
 				|| ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-			if (!username.empty() && (submitted || enter_pressed || save_clicked))
+			const auto save = !username.empty() && (submitted || enter_pressed || save_clicked);
+			if (!save && !skip_clicked)
+			{
+				return false;
+			}
+
+			if (save)
 			{
 				config::info.username = std::move(username);
-				config::save();
-				steam_shortcuts::sync();
-				return true;
 			}
-
-			if (can_skip)
+			if (!config::save())
 			{
-				ImGui::SameLine();
-				if (ImGui::Button("Skip", { 80.0f, 0.0f }))
-				{
-					config::save();
-					return true;
-				}
+				// the name still applies to this session
+				const auto message = std::format("Your name could not be saved.\n\n{}", config::save_error());
+				MessageBoxW(window::window_handle, utils::string::from_utf8(message).c_str(),
+					L"In-game name", MB_OK | MB_ICONWARNING);
 			}
-
-			return false;
+			else if (save)
+			{
+				steam_shortcuts::sync();
+			}
+			return true;
 		}
 	}
 
@@ -95,15 +99,12 @@ namespace name_prompt
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-		ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(17, 24, 38, 255));
+		ImGui::PushStyleColor(ImGuiCol_PopupBg, popup::background_color);
 		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
-		ImGui::PushStyleColor(ImGuiCol_Separator, IM_COL32(255, 255, 255, 25));
+		ImGui::PushStyleColor(ImGuiCol_Separator, popup::separator_color);
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(255, 255, 255, 15));
 		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(255, 255, 255, 30));
 		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(255, 255, 255, 30));
-		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 255, 255, 35));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 60));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 80));
 		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 150));
 
 		bool dismissed = false;
@@ -119,7 +120,7 @@ namespace name_prompt
 			ImGui::EndPopup();
 		}
 
-		ImGui::PopStyleColor(10);
+		ImGui::PopStyleColor(7);
 		ImGui::PopStyleVar(7);
 		return dismissed;
 	}

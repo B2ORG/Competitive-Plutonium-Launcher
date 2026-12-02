@@ -5,30 +5,30 @@
 
 namespace utils::plutonium
 {
+	std::filesystem::path get_local_appdata()
+	{
+		static const auto appdata_path = []
+		{
+			PWSTR path;
+			if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
+			{
+				throw std::runtime_error("Failed to read APPDATA path!");
+			}
+
+			auto _ = utils::finally([&path]
+			{
+				CoTaskMemFree(path);
+			});
+
+			static auto appdata = std::filesystem::path(path);
+			return appdata;
+		}();
+
+		return appdata_path;
+	}
+
 	namespace
 	{
-		std::filesystem::path get_local_appdata()
-		{
-			static const auto appdata_path = []
-			{
-				PWSTR path;
-				if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
-				{
-					throw std::runtime_error("Failed to read APPDATA path!");
-				}
-
-				auto _ = utils::finally([&path]
-				{
-					CoTaskMemFree(path);
-				});
-
-				static auto appdata = std::filesystem::path(path);
-				return appdata;
-			}();
-
-			return appdata_path;
-		}
-
 		std::filesystem::path normalize(std::filesystem::path path)
 		{
 			path = path.lexically_normal();
@@ -53,8 +53,7 @@ namespace utils::plutonium
 	std::filesystem::path get_install_path(const config::user_config& settings)
 	{
 		const auto& path = settings.plutonium_install_path;
-		return path.empty() ? get_launcher_data_path()
-			: std::filesystem::path(std::u8string(path.begin(), path.end()));
+		return path.empty() ? get_launcher_data_path() : io::path_from_utf8(path);
 	}
 
 	bool same_install_path(const std::filesystem::path& left, const std::filesystem::path& right)
@@ -81,7 +80,7 @@ namespace utils::plutonium
 		if (!std::filesystem::is_directory(path / "bin", error)
 			|| !std::filesystem::is_directory(path / "storage", error))
 		{
-			return "The Plutonium install folder must contain bin and storage folders.";
+			return "Choose an empty folder or an existing Plutonium install (with bin and storage folders).";
 		}
 		return nullptr;
 	}

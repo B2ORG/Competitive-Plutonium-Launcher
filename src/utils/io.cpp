@@ -2,6 +2,7 @@
 
 #include "io.hpp"
 #include "finally.hpp"
+#include "string.hpp"
 
 namespace utils::io
 {
@@ -219,6 +220,41 @@ namespace utils::io
 		}
 
 		return 0;
+	}
+
+	file_lock::file_lock(const std::filesystem::path& path, const std::string_view what)
+	{
+		std::filesystem::create_directories(path.parent_path());
+		handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (handle_ == INVALID_HANDLE_VALUE)
+		{
+			throw std::runtime_error(std::format("Could not open the lock for {}.", what));
+		}
+
+		OVERLAPPED range{};
+		if (!LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range))
+		{
+			CloseHandle(handle_);
+			throw std::runtime_error(std::format("Could not lock {}.", what));
+		}
+	}
+
+	file_lock::~file_lock()
+	{
+		OVERLAPPED range{};
+		UnlockFileEx(handle_, 0, 1, 0, &range);
+		CloseHandle(handle_);
+	}
+
+	std::filesystem::path path_from_utf8(const std::string& path)
+	{
+		return string::from_utf8(path);
+	}
+
+	std::string path_to_utf8(const std::filesystem::path& path, const bool generic)
+	{
+		return string::to_utf8(generic ? path.generic_wstring() : path.native());
 	}
 
 	std::vector<std::filesystem::path> list_files(const std::filesystem::path& directory, const bool recursive)

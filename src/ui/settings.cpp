@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "settings.hpp"
+#include "popup.hpp"
 #include "title_bar.hpp"
 #include "overlay.hpp"
 
@@ -20,19 +21,12 @@ namespace settings
 {
 	namespace
 	{
-		constexpr auto popup_width = 580.0f;
-		constexpr auto popup_padding = 28.0f;
-		constexpr auto popup_header_height = 72.0f;
+		using popup::control_height;
+		using popup::control_rounding;
 
 		constexpr auto setting_height = 68.0f;
-		constexpr auto setting_width = popup_width - popup_padding * 2.0f;
-
+		constexpr auto setting_width = popup::content_width;
 		constexpr auto control_width = 275.0f;
-		constexpr auto control_height = 36.0f;
-		constexpr auto control_rounding = 6.0f;
-
-		constexpr auto scrollbar_size = 8.0f;
-		constexpr auto scrollbar_gap = 6.0f;
 
 		bool reset_scroll = false;
 		bool open = false;
@@ -41,25 +35,40 @@ namespace settings
 		std::string page_subtitle;
 		ImU32 page_title_color = IM_COL32_WHITE;
 
-		bool draw_button(const char* id, const ImVec2 pos, const float width, const std::string& label)
+		void show_install_error(const std::string& message)
 		{
-			draw::button action_button(id, { width, control_height });
-			const auto item = action_button.place(pos);
-
-			draw::rect_filled(item.min, item.max,
-				item.hovered ? IM_COL32(255, 255, 255, 60) : IM_COL32(255, 255, 255, 35), control_rounding);
-
-			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
-			draw::text_centered_y(fonts::font_type::bold, 15.0f,
-				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
-				(item.min.y + item.max.y) * 0.5f, IM_COL32_WHITE, label);
-
-			return item.clicked;
+			MessageBoxW(window::window_handle, utils::string::from_utf8(message).c_str(),
+				L"Plutonium Install Folder", MB_OK | MB_ICONWARNING);
 		}
 
-		void show_install_error(const char* message)
+		void show_save_error()
 		{
-			MessageBoxA(window::window_handle, message, "Plutonium Install Folder", MB_OK | MB_ICONWARNING);
+			const auto message = std::format("Your settings could not be saved.\n\n{}", config::save_error());
+			MessageBoxW(window::window_handle, utils::string::from_utf8(message).c_str(),
+				L"Settings", MB_OK | MB_ICONWARNING);
+		}
+
+		// An empty folder becomes a new install: the launcher downloads Plutonium into it.
+		bool prepare_empty_install_folder(const std::filesystem::path& folder)
+		{
+			std::error_code error;
+			if (!folder.is_absolute() || !std::filesystem::is_directory(folder, error)
+				|| !std::filesystem::is_empty(folder, error) || error
+				|| utils::plutonium::same_install_path(folder, utils::plutonium::get_regular_install_path()))
+			{
+				return false;
+			}
+
+			const auto question = std::format(L"Install Plutonium into this empty folder?\n\n{}", folder.native());
+			if (MessageBoxW(window::window_handle, question.c_str(), L"Plutonium Install Folder",
+				MB_YESNO | MB_ICONQUESTION) != IDYES)
+			{
+				return false;
+			}
+
+			std::filesystem::create_directory(folder / "bin", error);
+			std::filesystem::create_directory(folder / "storage", error);
+			return !utils::plutonium::install_path_error(folder);
 		}
 
 		void open_install_folder()
@@ -103,7 +112,7 @@ namespace settings
 			if (!config::save())
 			{
 				std::swap(current, folder);
-				show_install_error("Could not save the Plutonium install folder.");
+				show_save_error();
 				return;
 			}
 
@@ -119,20 +128,26 @@ namespace settings
 			{
 				return;
 			}
-			const auto initial = utils::plutonium::install_path_error()
-				? utils::plutonium::get_launcher_data_path() : utils::plutonium::get_install_path();
-			const auto folder = utils::dialog::pick_folder_path(window::window_handle, L"Select Plutonium install folder", initial);
+			// starts in the selected folder, or its closest existing parent
+			const auto folder = utils::dialog::pick_folder_path(window::window_handle, L"Select Plutonium install folder",
+				utils::plutonium::get_install_path());
 			if (!folder)
 			{
 				return;
 			}
-			if (const auto* error = utils::plutonium::install_path_error(*folder))
+			// picking the default folder means "Default", not a custom path that happens to match it
+			if (utils::plutonium::same_install_path(*folder, utils::plutonium::get_launcher_data_path()))
+			{
+				set_install_folder({});
+				return;
+			}
+			if (const auto* error = utils::plutonium::install_path_error(*folder);
+				error && !prepare_empty_install_folder(*folder))
 			{
 				show_install_error(error);
 				return;
 			}
-			const auto utf8 = folder->u8string();
-			set_install_folder({ utf8.begin(), utf8.end() });
+			set_install_folder(utils::io::path_to_utf8(*folder));
 		}
 
 		void reset_install_folder()
@@ -178,10 +193,14 @@ namespace settings
 				return;
 			}
 
-			config::save();
+			change_made = false;
+			if (!config::save())
+			{
+				show_save_error();
+				return;
+			}
 			steam_shortcuts::sync();
 			dxvk::on_settings_saved();
-			change_made = false;
 		}
 
 		void close()
@@ -240,7 +259,7 @@ namespace settings
 				}
 			});
 
-			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
+			return { "settings", "LAUNCHER SETTINGS", { username, cinematic, auto_updates, close_on_launch,
 				install_folder, open_folder, manual_migrate, debug_console } };
 		}
 
@@ -272,7 +291,7 @@ namespace settings
 				wine ? "Wine or Proton manages DXVK in its prefix" : "Use 1.x for GPUs without Vulkan 1.3",
 				std::move(dxvk_options), wine ? nullptr : &info.dxvk_branch);
 
-			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut, dxvk } };
+			return { game.id, std::format("{} SETTINGS", utils::string::to_upper(game.name)), { game_folder, compat_mode, additional_args, steam_shortcut, dxvk } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)
@@ -310,15 +329,8 @@ namespace settings
 			}
 
 			constexpr auto flags = ImGuiWindowFlags_NoBackground;
-			const ImVec2 child_size{ size.x + scrollbar_size + scrollbar_gap, size.y };
-
-			ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, scrollbar_size);
-			ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, scrollbar_size * 0.5f);
-
-			ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, IM_COL32(255, 255, 255, 18));
-			ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, IM_COL32(255, 255, 255, 70));
-			ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, IM_COL32(255, 255, 255, 120));
-			ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, IM_COL32(255, 255, 255, 160));
+			const ImVec2 child_size{ size.x + popup::scrollbar_size + popup::scrollbar_gap, size.y };
+			popup::push_scrollbar_style();
 
 			if (ImGui::BeginChild("##setting_entries", child_size, false, flags))
 			{
@@ -339,7 +351,7 @@ namespace settings
 					if (i + 1 < settings_count)
 					{
 						draw::rect_filled({ origin.x, y + setting_height - 1.0f },
-							{ origin.x + setting_width, y + setting_height }, IM_COL32(255, 255, 255, 25));
+							{ origin.x + setting_width, y + setting_height }, popup::separator_color);
 					}
 				}
 
@@ -347,47 +359,7 @@ namespace settings
 			}
 
 			ImGui::EndChild();
-
-			ImGui::PopStyleColor(4);
-			ImGui::PopStyleVar(2);
-		}
-
-		bool draw_header(const ImVec2 popup_min)
-		{
-			constexpr auto close_size = 32.0f;
-			const auto header_x = popup_min.x + popup_padding;
-			const auto center_y = popup_min.y + popup_header_height * 0.5f;
-			const auto close_x = popup_min.x + popup_width - 20.0f - close_size;
-
-			if (page_subtitle.empty())
-			{
-				draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y, page_title_color, page.title);
-			}
-			else
-			{
-				draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y - 10.0f, page_title_color, page.title);
-				draw::text_centered_y(fonts::font_type::regular, 15.0f, header_x, center_y + 14.0f,
-					IM_COL32(150, 150, 150, 255), page_subtitle);
-			}
-
-			draw::rect_filled({ popup_min.x + popup_padding, popup_min.y + popup_header_height - 1.0f },
-				{ popup_min.x + popup_width - popup_padding, popup_min.y + popup_header_height }, IM_COL32(255, 255, 255, 25));
-
-			draw::button close_button("##close", { close_size, close_size });
-			const auto close_data = close_button.place({ close_x, center_y - close_size * 0.5f });
-
-			if (close_data.hovered)
-			{
-				const auto hovered_color = IM_COL32(255, 255, 255, 30);
-				draw::rect_filled(close_data.min, close_data.max, hovered_color, control_rounding);
-			}
-
-			// repurposed title bar X button
-			const ImVec2 c{ (close_data.min.x + close_data.max.x) * 0.5f, (close_data.min.y + close_data.max.y) * 0.5f };
-			draw::line({ c.x - 5, c.y - 5 }, { c.x + 5, c.y + 5 }, IM_COL32_WHITE);
-			draw::line({ c.x - 5, c.y + 5 }, { c.x + 5, c.y - 5 }, IM_COL32_WHITE);
-
-			return close_data.clicked;
+			popup::pop_scrollbar_style();
 		}
 
 		void draw_popup()
@@ -395,43 +367,38 @@ namespace settings
 			const auto min = ImGui::GetWindowPos();
 			const ImVec2 max{ min.x + ImGui::GetWindowWidth(), min.y + ImGui::GetWindowHeight() };
 
-			// black overlay
-			const auto overlay_color = IM_COL32(0, 0, 0, 150);
-			draw::rect_filled(min, max, overlay_color);
+			draw::rect_filled(min, max, popup::overlay_color);
 
 			const auto screen_margin = 40.0f;
 			const auto& shortcut_status = steam_shortcuts::status();
 			const auto game_settings = page.id != "settings";
 			const auto show_shortcut_status = game_settings && !shortcut_status.empty();
 			const auto can_restart = show_shortcut_status && steam_shortcuts::can_restart_steam();
-			const auto footer_height = can_restart ? 48.0f : popup_padding;
+			const auto footer_height = can_restart ? 48.0f : popup::padding;
 			const auto rows_height = setting_height * static_cast<float>(page.settings.size());
-			const auto content_height = popup_header_height + rows_height + footer_height;
+			const auto content_height = popup::header_height + rows_height + footer_height;
 			const auto popup_height = std::min(content_height, max.y - min.y - screen_margin * 2.0f);
 
-			const ImVec2 popup_min = { std::floor((min.x + max.x - popup_width) * 0.5f),
+			const ImVec2 popup_min = { std::floor((min.x + max.x - popup::width) * 0.5f),
 				std::floor((min.y + max.y - popup_height) * 0.5f) };
-			const ImVec2 popup_max{ popup_min.x + popup_width, popup_min.y + popup_height };
+			const ImVec2 popup_max{ popup_min.x + popup::width, popup_min.y + popup_height };
 
 			// the actual settings
-			const ImVec2 settings_min = { popup_min.x + popup_padding, popup_min.y + popup_header_height };
+			const ImVec2 settings_min = { popup_min.x + popup::padding, popup_min.y + popup::header_height };
 			const ImVec2 settings_size = { setting_width, popup_max.y - settings_min.y - footer_height };
 			draw_settings(settings_min, settings_size, rows_height);
 
-			// background
-			const auto color = IM_COL32(17, 24, 38, 255);
-			draw::rect_filled(popup_min, popup_max, color, 5.0f);
-			draw::rect(popup_min, popup_max, title_bar::border_color, 1.0f, 5.0f);
+			popup::frame(popup_min, popup_max);
 
 			const auto footer_center = popup_max.y - footer_height * 0.5f;
 			if (show_shortcut_status)
 			{
 				draw::text_centered_y(fonts::font_type::regular, 13.0f, settings_min.x,
-					footer_center, IM_COL32(251, 191, 36, 255), shortcut_status);
+					footer_center, popup::amber, shortcut_status);
 			}
 			constexpr auto restart_width = 140.0f;
-			if (can_restart && draw_button("##restart_steam",
-				{ popup_max.x - popup_padding - restart_width, footer_center - control_height * 0.5f },
+			if (can_restart && popup::button("##restart_steam",
+				{ popup_max.x - popup::padding - restart_width, footer_center - control_height * 0.5f },
 				restart_width, "RESTART STEAM"))
 			{
 				steam_shortcuts::restart_steam(window::window_handle);
@@ -439,7 +406,7 @@ namespace settings
 
 			// players are used to escaping to exit menus by now
 			const auto escaped = ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive();
-			const auto close_clicked = draw_header(popup_min);
+			const auto close_clicked = popup::header(popup_min, page.title, page_subtitle, page_title_color);
 
 			if (close_clicked || escaped)
 			{
@@ -453,18 +420,7 @@ namespace settings
 		std::array<char, 512> buffer{};
 		std::snprintf(buffer.data(), buffer.size(), "%s", (*this->var_).c_str());
 
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, control_rounding);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
-
-		const auto field_color = IM_COL32(255, 255, 255, 15);
-		const auto field_hover_color = IM_COL32(255, 255, 255, 30);
-
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, field_color);
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, field_hover_color);
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, field_hover_color);
-		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
-
+		popup::push_field_style();
 		ImGui::SetCursorScreenPos(pos);
 		ImGui::SetNextItemWidth(control_width);
 
@@ -482,8 +438,7 @@ namespace settings
 			}
 		}
 
-		ImGui::PopStyleColor(4);
-		ImGui::PopStyleVar(3);
+		popup::pop_field_style();
 	}
 
 	void toggle_setting::draw(const ImVec2 pos)
@@ -535,8 +490,7 @@ namespace settings
 		const auto field_width = control_width - browse_width - gap - (show_reset ? reset_width + gap : 0.0f);
 
 		const ImVec2 field_max{ pos.x + field_width, pos.y + control_height };
-		const auto field_color = IM_COL32(255, 255, 255, 15);
-		draw::rect_filled(pos, field_max, field_color, control_rounding);
+		draw::rect_filled(pos, field_max, IM_COL32(255, 255, 255, 15), control_rounding);
 
 		const auto shown = empty ? this->empty_label_ : safe_draw_path(*this->var_, 15.0f, field_width - 20.0f);
 
@@ -544,14 +498,14 @@ namespace settings
 			pos.x + 10.0f, pos.y + control_height * 0.5f,
 			empty ? IM_COL32(150, 150, 150, 255) : IM_COL32_WHITE, shown);
 
-		if (show_reset && draw_button("##reset", { field_max.x + gap, pos.y }, reset_width, "RESET"))
+		if (show_reset && popup::button("##reset", { field_max.x + gap, pos.y }, reset_width, "RESET"))
 		{
 			this->reset_();
 			return;
 		}
 
 		// browse button
-		if (draw_button("##browse", { pos.x + control_width - browse_width, pos.y }, browse_width, "BROWSE"))
+		if (popup::button("##browse", { pos.x + control_width - browse_width, pos.y }, browse_width, "BROWSE"))
 		{
 			if (this->browse_)
 			{
@@ -571,7 +525,7 @@ namespace settings
 	{
 		constexpr auto button_width = 110.0f;
 
-		if (draw_button("##button", { pos.x + control_width - button_width, pos.y }, button_width, this->text_)
+		if (popup::button("##button", { pos.x + control_width - button_width, pos.y }, button_width, this->text_)
 			&& this->on_click_)
 		{
 			this->on_click_();
@@ -586,22 +540,13 @@ namespace settings
 			: this->options_.end();
 		const auto preview = current != this->options_.end() ? current->label : std::string{ "Unavailable" };
 
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, control_rounding);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
+		popup::push_field_style();
 		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, control_rounding);
 		ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
 
-		const auto field_color = IM_COL32(255, 255, 255, 15);
-		const auto field_hover_color = IM_COL32(255, 255, 255, 30);
-
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, field_color);
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, field_hover_color);
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, field_hover_color);
-		ImGui::PushStyleColor(ImGuiCol_Button, field_color);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, field_hover_color);
-		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
-		ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(17, 24, 38, 255));
+		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 255, 255, 15));
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 30));
+		ImGui::PushStyleColor(ImGuiCol_PopupBg, popup::background_color);
 		ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(59, 130, 246, 200));
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 30));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 45));
@@ -631,16 +576,15 @@ namespace settings
 		}
 		ImGui::EndDisabled();
 
-		ImGui::PopStyleColor(10);
-		ImGui::PopStyleVar(5);
+		ImGui::PopStyleColor(6);
+		ImGui::PopStyleVar(2);
+		popup::pop_field_style();
 	}
 
 	void open_settings()
 	{
 		save_config();
-		auto next_page = get_settings_page();
-		next_page.title = "LAUNCHER SETTINGS";
-		show_page(std::move(next_page), "Applies to all games", IM_COL32_WHITE);
+		show_page(get_settings_page(), "Applies to all games", IM_COL32_WHITE);
 	}
 
 	bool is_open()
@@ -659,10 +603,8 @@ namespace settings
 	void open_game_settings(const launcher::game& game)
 	{
 		save_config();
-		auto next_page = get_game_page(game);
-		next_page.title = std::format("{} SETTINGS", utils::string::to_upper(game.name));
 		// the title already names the game
-		show_page(std::move(next_page), {}, game.color);
+		show_page(get_game_page(game), {}, game.color);
 	}
 
 	void draw()

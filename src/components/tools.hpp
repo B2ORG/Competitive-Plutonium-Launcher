@@ -90,6 +90,7 @@ namespace tools
 	bool migrate_selection(config::user_config& settings);
 	void queue_reconcile();
 	void run_queued();
-	std::string reconcile(bool online, const overlay::progress& progress,
+	// `settings` is a copy when this runs off the UI thread
+	std::string reconcile(const config::user_config& settings, bool online, const overlay::progress& progress,
 		const std::string& update_game = {});
 }

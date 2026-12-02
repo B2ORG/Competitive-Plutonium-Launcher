@@ -157,6 +157,43 @@ namespace utils::string
 		return result;
 	}
 
+	std::wstring from_utf8(const std::string& text)
+	{
+		if (text.empty())
+		{
+			return {};
+		}
+
+		const auto size = static_cast<int>(text.size());
+		UINT code_page = CP_UTF8;
+		DWORD flags = MB_ERR_INVALID_CHARS;
+		auto length = MultiByteToWideChar(code_page, flags, text.data(), size, nullptr, 0);
+		if (!length)
+		{
+			code_page = CP_ACP;
+			flags = 0;
+			length = MultiByteToWideChar(code_page, flags, text.data(), size, nullptr, 0);
+		}
+
+		std::wstring result(length, L'\0');
+		MultiByteToWideChar(code_page, flags, text.data(), size, result.data(), length);
+		return result;
+	}
+
+	std::string to_utf8(const std::wstring_view text)
+	{
+		if (text.empty())
+		{
+			return {};
+		}
+
+		const auto size = static_cast<int>(text.size());
+		const auto length = WideCharToMultiByte(CP_UTF8, 0, text.data(), size, nullptr, 0, nullptr, nullptr);
+		std::string result(length, '\0');
+		WideCharToMultiByte(CP_UTF8, 0, text.data(), size, result.data(), length, nullptr, nullptr);
+		return result;
+	}
+
 	std::string replace(std::string str, const std::string& from, const std::string& to)
 	{
 		if (from.empty())

@@ -98,9 +98,9 @@ namespace steam_shortcuts
 		{
 			std::string script = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
 				"chcp 65001 >nul\r\ncd /d \"%~dp0\" || exit /b 1\r\n";
-			const auto launcher = utils::nt::library{}.get_path().u8string();
+			const auto launcher = utils::io::path_to_utf8(utils::nt::library{}.get_path());
 			const auto link = utils::string::convert(launcher_link());
-			script += "set \"launcher=" + utils::string::replace({ launcher.begin(), launcher.end() }, "%", "%%")
+			script += "set \"launcher=" + utils::string::replace(launcher, "%", "%%")
 				+ "\"\r\n";
 			if (utils::steam::under_wine())
 			{
@@ -167,15 +167,31 @@ namespace steam_shortcuts
 			return name;
 		}
 
-		void sync_games(const profiles::index& state, const std::vector<config::user_config>& settings)
+		// Returns a warning when some profile's shortcuts had to be left as they are.
+		std::string sync_games(const profiles::index& state,
+			const std::vector<std::optional<config::user_config>>& settings)
 		{
 			const auto launcher_data = utils::plutonium::get_launcher_data_path();
 			const auto games = launcher::get()->get_supported_games();
 			std::vector<utils::steam::shortcut> shortcuts;
+			std::unordered_set<std::string> unreadable_batches;
+			std::string warning;
 			for (size_t i = 0; i < state.entries.size(); ++i)
 			{
 				const auto& profile = state.entries[i];
-				const auto& configured_games = settings[i].games;
+				if (!settings[i])
+				{
+					// Without its settings, keep whatever shortcuts this profile has now.
+					for (const auto* game : games)
+					{
+						unreadable_batches.insert(batch_name(profile.id, state.legacy_shortcuts_profile, game->id));
+					}
+					warning = std::format("The settings of profile \"{}\" could not be read, "
+						"its Steam shortcuts were left as they are.", profile.name);
+					continue;
+				}
+
+				const auto& configured_games = settings[i]->games;
 				for (const auto* game : games)
 				{
 					const auto configured = std::ranges::find(configured_games, game->id, &config::game_settings::id);
@@ -193,27 +209,30 @@ namespace steam_shortcuts
 			{
 				write_launcher_link(launcher_data / launcher_link());
 			}
-			const auto managed = [&](const std::string_view batch) { return is_managed_batch(batch, games); };
+			const auto managed = [&](const std::string_view batch)
+			{
+				return is_managed_batch(batch, games) && !unreadable_batches.contains(std::string{ batch });
+			};
 			utils::steam::sync_shortcuts(launcher_data, shortcuts, managed);
 
 			if (std::filesystem::is_directory(launcher_data))
 			{
 				for (const auto& file : std::filesystem::directory_iterator(launcher_data))
 				{
-					const auto utf8 = file.path().filename().u8string();
-					const std::string batch(utf8.begin(), utf8.end());
+					const auto batch = utils::io::path_to_utf8(file.path().filename());
 					if (managed(batch) && !file.is_directory()
 						&& std::ranges::find(shortcuts, batch, &utils::steam::shortcut::batch) == shortcuts.end())
 					{
 						std::filesystem::remove(file.path());
 					}
 				}
-				if (shortcuts.empty())
+				if (shortcuts.empty() && unreadable_batches.empty())
 				{
 					std::error_code error;
 					std::filesystem::remove(launcher_data / launcher_link(), error);
 				}
 			}
+			return warning;
 		}
 	}
 
@@ -236,7 +255,11 @@ namespace steam_shortcuts
 		sync_status.clear();
 		try
 		{
-			profiles::read_shortcut_settings(sync_games);
+			profiles::read_shortcut_settings([](const profiles::index& state,
+				const std::vector<std::optional<config::user_config>>& settings)
+			{
+				sync_status = sync_games(state, settings);
+			});
 		}
 		catch (const utils::steam::client_running& error)
 		{

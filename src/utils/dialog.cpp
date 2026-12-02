@@ -35,8 +35,8 @@ namespace utils::dialog
 
 	std::optional<std::string> pick_folder(const HWND owner, const wchar_t* title, const std::string& initial_folder)
 	{
-		const auto folder = pick_folder_path(owner, title, string::convert(initial_folder));
-		return folder ? std::optional{ string::convert(folder->native()) } : std::nullopt;
+		const auto folder = pick_folder_path(owner, title, string::from_utf8(initial_folder));
+		return folder ? std::optional{ string::to_utf8(folder->native()) } : std::nullopt;
 	}
 
 	std::optional<std::filesystem::path> pick_folder_path(const HWND owner, const wchar_t* title,
