@@ -17,7 +17,7 @@ namespace settings
 	{
 		constexpr auto popup_width = 580.0f;
 		constexpr auto popup_padding = 28.0f;
-		constexpr auto popup_header_height = 64.0f;
+		constexpr auto popup_header_height = 72.0f;
 
 		constexpr auto setting_height = 68.0f;
 		constexpr auto setting_width = popup_width - popup_padding * 2.0f;
@@ -32,8 +32,9 @@ namespace settings
 		bool reset_scroll = false;
 		bool open = false;
 		bool change_made = false;
-		int opened_frame = 0;
 		settings_page page;
+		std::string page_subtitle;
+		ImU32 page_title_color = IM_COL32_WHITE;
 
 		bool draw_button(const char* id, const ImVec2 pos, const float width, const std::string& label)
 		{
@@ -91,6 +92,20 @@ namespace settings
 		{
 			save_config();
 			open = false;
+		}
+
+		void show_page(settings_page next_page, std::string subtitle, const ImU32 title_color)
+		{
+			for (auto* entry : page.settings)
+			{
+				delete entry;
+			}
+
+			page = std::move(next_page);
+			page_subtitle = std::move(subtitle);
+			page_title_color = title_color;
+			open = true;
+			reset_scroll = true;
 		}
 
 		settings_page get_settings_page()
@@ -168,9 +183,15 @@ namespace settings
 			s.draw({ control_x, control_y });
 		}
 
-		void draw_settings(const ImVec2 pos, const ImVec2 size)
+		void draw_settings(const ImVec2 pos, const ImVec2 size, const float rows_height)
 		{
 			ImGui::SetCursorScreenPos(pos);
+			ImGui::SetNextWindowContentSize({ 0.0f, rows_height });
+			if (reset_scroll)
+			{
+				ImGui::SetNextWindowScroll({ -1.0f, 0.0f });
+				reset_scroll = false;
+			}
 
 			constexpr auto flags = ImGuiWindowFlags_NoBackground;
 			const ImVec2 child_size{ size.x + scrollbar_size + scrollbar_gap, size.y };
@@ -185,12 +206,6 @@ namespace settings
 
 			if (ImGui::BeginChild("##setting_entries", child_size, false, flags))
 			{
-				if (reset_scroll)
-				{
-					ImGui::SetScrollY(0.0f);
-					reset_scroll = false;
-				}
-
 				const auto origin = ImGui::GetCursorScreenPos();
 				const auto settings_count = page.settings.size();
 
@@ -213,8 +228,6 @@ namespace settings
 				}
 
 				ImGui::PopID();
-				ImGui::SetCursorScreenPos({ origin.x, origin.y + setting_height * static_cast<float>(settings_count) });
-				ImGui::Dummy({ 1.0f, 1.0f });
 			}
 
 			ImGui::EndChild();
@@ -226,18 +239,19 @@ namespace settings
 		bool draw_header(const ImVec2 popup_min)
 		{
 			constexpr auto close_size = 32.0f;
+			const auto header_x = popup_min.x + popup_padding;
+			const auto center_y = popup_min.y + popup_header_height * 0.5f;
+			const auto close_x = popup_min.x + popup_width - 20.0f - close_size;
 
-			draw::text_centered_y(fonts::font_type::bold, 24.0f, popup_min.x + popup_padding,
-				popup_min.y + popup_header_height * 0.5f, IM_COL32_WHITE, page.title);
+			draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y - 10.0f, page_title_color, page.title);
+			draw::text_centered_y(fonts::font_type::regular, 15.0f, header_x, center_y + 14.0f,
+				IM_COL32(150, 150, 150, 255), page_subtitle);
 
 			draw::rect_filled({ popup_min.x + popup_padding, popup_min.y + popup_header_height - 1.0f },
 				{ popup_min.x + popup_width - popup_padding, popup_min.y + popup_header_height }, IM_COL32(255, 255, 255, 25));
 
 			draw::button close_button("##close", { close_size, close_size });
-			const auto close_data = close_button.place({
-				popup_min.x + popup_width - 20.0f - close_size,
-				popup_min.y + (popup_header_height - close_size) * 0.5f
-			});
+			const auto close_data = close_button.place({ close_x, center_y - close_size * 0.5f });
 
 			if (close_data.hovered)
 			{
@@ -264,10 +278,12 @@ namespace settings
 
 			const auto screen_margin = 40.0f;
 			const auto& shortcut_status = steam_shortcuts::status();
-			const auto show_shortcut_status = page.id != "settings" && !shortcut_status.empty();
+			const auto game_settings = page.id != "settings";
+			const auto show_shortcut_status = game_settings && !shortcut_status.empty();
 			const auto can_restart = show_shortcut_status && steam_shortcuts::can_restart_steam();
 			const auto footer_height = can_restart ? 48.0f : popup_padding;
-			const auto content_height = popup_header_height + setting_height * static_cast<float>(page.settings.size()) + footer_height;
+			const auto rows_height = setting_height * static_cast<float>(page.settings.size());
+			const auto content_height = popup_header_height + rows_height + footer_height;
 			const auto popup_height = std::min(content_height, max.y - min.y - screen_margin * 2.0f);
 
 			const ImVec2 popup_min = { std::floor((min.x + max.x - popup_width) * 0.5f),
@@ -277,7 +293,7 @@ namespace settings
 			// the actual settings
 			const ImVec2 settings_min = { popup_min.x + popup_padding, popup_min.y + popup_header_height };
 			const ImVec2 settings_size = { setting_width, popup_max.y - settings_min.y - footer_height };
-			draw_settings(settings_min, settings_size);
+			draw_settings(settings_min, settings_size, rows_height);
 
 			// background
 			const auto color = IM_COL32(17, 24, 38, 255);
@@ -429,19 +445,17 @@ namespace settings
 	void open_settings()
 	{
 		save_config();
-		page = get_settings_page();
-		open = true;
-		reset_scroll = true;
-		opened_frame = ImGui::GetFrameCount();
+		auto next_page = get_settings_page();
+		next_page.title = "LAUNCHER SETTINGS";
+		show_page(std::move(next_page), "Applies to all games", IM_COL32_WHITE);
 	}
 
 	void open_game_settings(const launcher::game& game)
 	{
 		save_config();
-		page = get_game_page(game);
-		open = true;
-		reset_scroll = true;
-		opened_frame = ImGui::GetFrameCount();
+		auto next_page = get_game_page(game);
+		next_page.title = std::format("{} SETTINGS", utils::string::to_upper(game.name));
+		show_page(std::move(next_page), std::format("Only applies to {}", game.name), game.color);
 	}
 
 	void draw()
