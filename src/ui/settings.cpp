@@ -36,13 +36,6 @@ namespace settings
 		std::string page_subtitle;
 		ImU32 page_title_color = IM_COL32_WHITE;
 
-		enum class header_action
-		{
-			none,
-			close,
-			launcher_settings
-		};
-
 		bool draw_button(const char* id, const ImVec2 pos, const float width, const std::string& label)
 		{
 			draw::button action_button(id, { width, control_height });
@@ -243,10 +236,9 @@ namespace settings
 			ImGui::PopStyleVar(2);
 		}
 
-		header_action draw_header(const ImVec2 popup_min, const bool game_settings)
+		bool draw_header(const ImVec2 popup_min)
 		{
 			constexpr auto close_size = 32.0f;
-			constexpr auto launcher_button_width = 150.0f;
 			const auto header_x = popup_min.x + popup_padding;
 			const auto center_y = popup_min.y + popup_header_height * 0.5f;
 			const auto close_x = popup_min.x + popup_width - 20.0f - close_size;
@@ -257,10 +249,6 @@ namespace settings
 
 			draw::rect_filled({ popup_min.x + popup_padding, popup_min.y + popup_header_height - 1.0f },
 				{ popup_min.x + popup_width - popup_padding, popup_min.y + popup_header_height }, IM_COL32(255, 255, 255, 25));
-
-			const auto launcher_clicked = game_settings && draw_button("##launcher_settings",
-				{ close_x - launcher_button_width - 12.0f, center_y - control_height * 0.5f },
-				launcher_button_width, "Launcher settings");
 
 			draw::button close_button("##close", { close_size, close_size });
 			const auto close_data = close_button.place({ close_x, center_y - close_size * 0.5f });
@@ -276,12 +264,7 @@ namespace settings
 			draw::line({ c.x - 5, c.y - 5 }, { c.x + 5, c.y + 5 }, IM_COL32_WHITE);
 			draw::line({ c.x - 5, c.y + 5 }, { c.x + 5, c.y - 5 }, IM_COL32_WHITE);
 
-			if (close_data.clicked)
-			{
-				return header_action::close;
-			}
-
-			return launcher_clicked ? header_action::launcher_settings : header_action::none;
+			return close_data.clicked;
 		}
 
 		void draw_popup()
@@ -333,15 +316,11 @@ namespace settings
 
 			// players are used to escaping to exit menus by now
 			const auto escaped = ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive();
-			const auto action = draw_header(popup_min, game_settings);
+			const auto close_clicked = draw_header(popup_min);
 
-			if (action == header_action::close || escaped)
+			if (close_clicked || escaped)
 			{
 				close();
-			}
-			else if (action == header_action::launcher_settings)
-			{
-				open_settings();
 			}
 		}
 	}
