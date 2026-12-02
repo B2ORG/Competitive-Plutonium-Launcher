@@ -432,7 +432,7 @@ namespace settings
 			constexpr auto restart_width = 140.0f;
 			if (can_restart && draw_button("##restart_steam",
 				{ popup_max.x - popup_padding - restart_width, footer_center - control_height * 0.5f },
-				restart_width, "Restart Steam"))
+				restart_width, "RESTART STEAM"))
 			{
 				steam_shortcuts::restart_steam(window::window_handle);
 			}
