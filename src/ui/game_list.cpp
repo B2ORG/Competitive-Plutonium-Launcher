@@ -4,6 +4,7 @@
 #include "game_page.hpp"
 #include "title_bar.hpp"
 #include "resource.hpp"
+#include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
 
@@ -101,6 +102,33 @@ namespace game_list
 			draw::rect_filled({ line_x, line_y },
 				{ line_x + width, line_y + 1.0f }, color);
 		}
+
+		void draw_revision()
+		{
+			const auto revision = updater::pluto::revision();
+			if (!revision)
+			{
+				return;
+			}
+
+			constexpr auto font_size = 13.0f;
+			constexpr auto bottom_padding = 12.0f;
+
+			const auto text = std::format("r{}", revision);
+			const auto size = draw::text_size(fonts::font_type::regular, font_size, text);
+			const auto origin = ImGui::GetWindowPos();
+			const ImVec2 pos{ std::floor(origin.x + (sidebar_width - size.x) * 0.5f),
+				std::floor(origin.y + ImGui::GetWindowHeight() - bottom_padding - size.y) };
+
+			draw::text(fonts::font_type::regular, font_size, pos, IM_COL32(150, 150, 150, 255), text);
+
+			if (ImGui::IsMouseHoveringRect(pos, { pos.x + size.x, pos.y + size.y }))
+			{
+				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
+				ImGui::SetTooltip("Plutonium core revision");
+				ImGui::PopStyleVar();
+			}
+		}
 	}
 
 	void draw()
@@ -137,5 +165,7 @@ namespace game_list
 
 			y += icon_size + outline_gap * 2.0f + icon_spacing;
 		}
+
+		draw_revision();
 	}
 }
