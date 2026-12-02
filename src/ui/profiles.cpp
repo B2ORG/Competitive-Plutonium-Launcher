@@ -118,8 +118,7 @@ namespace profiles_ui
 				if (switch_clicked)
 				{
 					profiles::switch_to(selected);
-					refresh();
-					error.clear();
+					ImGui::CloseCurrentPopup();
 					return;
 				}
 				ImGui::SameLine();

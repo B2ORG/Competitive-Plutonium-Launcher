@@ -73,6 +73,7 @@ namespace tools
 		state status = state::unavailable;
 		std::string version;
 		bool installed = false;
+		bool wanted = false;
 	};
 
 	struct remote_info
@@ -84,11 +85,11 @@ namespace tools
 
 	std::vector<tool_info> get_tools(const std::string& game_id);
 
-	void uninstall(const tool& t);
-	void download(const tool& t);
+	void set_wanted(const tool& t, bool wanted);
 
-	void check_tools_for_updates(
-		const std::string& game_id,
-		const overlay::progress& progress
-	);
+	bool migrate_selection(config::user_config& settings);
+	void queue_reconcile();
+	void run_queued();
+	std::string reconcile(bool online, const overlay::progress& progress,
+		const std::string& update_game = {});
 }

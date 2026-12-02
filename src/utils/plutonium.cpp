@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "finally.hpp"
+#include "plutonium.hpp"
 
 namespace utils::plutonium
 {
@@ -49,9 +50,9 @@ namespace utils::plutonium
 		return get_local_appdata() / "Plutonium";
 	}
 
-	std::filesystem::path get_install_path()
+	std::filesystem::path get_install_path(const config::user_config& settings)
 	{
-		const auto& path = config::info.plutonium_install_path;
+		const auto& path = settings.plutonium_install_path;
 		return path.empty() ? get_launcher_data_path()
 			: std::filesystem::path(std::u8string(path.begin(), path.end()));
 	}
@@ -85,9 +86,9 @@ namespace utils::plutonium
 		return nullptr;
 	}
 
-	const char* install_path_error()
+	const char* install_path_error(const config::user_config& settings)
 	{
-		if (config::info.plutonium_install_path.empty())
+		if (settings.plutonium_install_path.empty())
 		{
 			return same_install_path(get_launcher_data_path(), get_regular_install_path())
 				? "The default folder points to the regular Plutonium install."
@@ -96,7 +97,7 @@ namespace utils::plutonium
 
 		try
 		{
-			return install_path_error(get_install_path());
+			return install_path_error(get_install_path(settings));
 		}
 		catch (const std::filesystem::filesystem_error&)
 		{

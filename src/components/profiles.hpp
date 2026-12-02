@@ -21,6 +21,7 @@ namespace profiles
 		JS_OBJ(active, next_id, entries, migrated_pluto_files, legacy_shortcuts_profile);
 	};
 
+	const std::filesystem::path& data_directory();
 	bool load(bool live_config_valid);
 	bool save();
 

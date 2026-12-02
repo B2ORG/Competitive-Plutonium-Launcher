@@ -231,11 +231,6 @@ namespace headless
 			return 1;
 		}
 
-		if (game && l->online_ && config::info.auto_patch_updates)
-		{
-			tools::check_tools_for_updates(game->id, progress);
-		}
-
 		if (game && !bootstrapper::can_launch(*game))
 		{
 			message("Plutonium is not ready to start. Open the launcher to repair it.");
@@ -256,6 +251,21 @@ namespace headless
 			{
 				message(warning);
 			}
+		}
+
+		const auto tool_warnings = tools::reconcile(l->online_, progress,
+			game && config::info.auto_patch_updates ? game->id : std::string{});
+		if (!tool_warnings.empty())
+		{
+			message(tool_warnings);
+			if (args.profile && (!output || output == INVALID_HANDLE_VALUE))
+			{
+				MessageBoxA(nullptr, tool_warnings.c_str(), "Could not apply profile tools", MB_OK | MB_ICONWARNING);
+			}
+		}
+
+		if (game)
+		{
 			message(std::format("Starting {}...", game->name));
 			if (args.profile)
 			{

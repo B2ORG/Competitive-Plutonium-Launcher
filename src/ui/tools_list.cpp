@@ -72,55 +72,52 @@ namespace tools_list
 				description_color = IM_COL32(255, 190, 90, 255);
 			}
 
-			draw::text_centered_y(
-				fonts::font_type::bold,
-				15.0f,
-				pos.x,
-				pos.y + 52.0f,
-				description_color,
-				tool.description
-			);
+			const auto has_update = info.status == tools::state::update_available;
+			const auto needs_repair = info.status == tools::state::repair_available;
+			const auto second_button = info.wanted && !tool.mandatory && (!info.installed || has_update || needs_repair);
+			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
+			ImGui::PushClipRect(pos, { second_button ? button_pos.x - 8.0f : right, pos.y + row_height }, true);
+			draw::text_centered_y(fonts::font_type::bold, 15.0f, pos.x, pos.y + 52.0f,
+				description_color, tool.description);
+			ImGui::PopClipRect();
 
 			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE, tool.name);
 
-			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
-
-			switch (info.status)
+			if (!info.wanted || !info.installed)
 			{
-			case tools::state::loading:
-				break;
-
-			case tools::state::ready:
-				if (info.installed)
+				if (draw_action_button("##install", button_pos, info.wanted ? "RETRY" : "INSTALL", download_colors))
 				{
-					if (draw_action_button("##uninstall", button_pos, "UNINSTALL", uninstall_colors))
-					{
-						tools::uninstall(tool);
-					}
+					tools::set_wanted(tool, true);
 				}
-				else if (draw_action_button("##download", button_pos, "DOWNLOAD", download_colors))
+				if (info.wanted && !tool.mandatory
+					&& draw_action_button("##uninstall", { button_pos.x, button_pos.y + 30.0f },
+						"UNINSTALL", uninstall_colors))
 				{
-					tools::download(tool);
+					tools::set_wanted(tool, false);
 				}
-				break;
+				return;
+			}
 
-			case tools::state::update_available:
-				if (draw_action_button("##update", button_pos, "UPDATE", update_colors))
+			if (has_update || needs_repair)
+			{
+				if (draw_action_button("##refresh", button_pos, has_update ? "UPDATE" : "REPAIR",
+					has_update ? update_colors : repair_colors))
 				{
-					tools::download(tool);
+					tools::set_wanted(tool, true);
 				}
-				break;
-
-			case tools::state::repair_available:
-				if (draw_action_button("##repair", button_pos, "REPAIR", repair_colors))
+			}
+			if (!tool.mandatory)
+			{
+				const auto uninstall_pos = has_update || needs_repair
+					? ImVec2{ button_pos.x, button_pos.y + 30.0f } : button_pos;
+				if (draw_action_button("##uninstall", uninstall_pos, "UNINSTALL", uninstall_colors))
 				{
-					tools::download(tool);
+					tools::set_wanted(tool, false);
 				}
-				break;
-
-			case tools::state::unavailable:
-				draw_status_text("UNAVAILABLE", right, name_y, grey);
-				break;
+			}
+			else if (!has_update && !needs_repair)
+			{
+				draw_status_text("INSTALLED", right, name_y, grey);
 			}
 		}
 	}
@@ -240,7 +237,9 @@ namespace tools_list
 			}
 
 			ImGui::PushID(static_cast<int>(i));
+			ImGui::BeginDisabled(overlay::busy() || overlay::busy(overlay::task_slot::background));
 			draw_row(tools[i], row_pos, content_width);
+			ImGui::EndDisabled();
 			ImGui::PopID();
 
 			// no separator after the last row

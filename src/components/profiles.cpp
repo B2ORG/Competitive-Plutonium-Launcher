@@ -4,6 +4,7 @@
 #include "steam_shortcuts.hpp"
 #include "dxvk.hpp"
 #include "updater.hpp"
+#include "tools.hpp"
 
 #include <ui/overlay.hpp>
 #include <utils/finally.hpp>
@@ -24,37 +25,10 @@ namespace profiles
 			OutputDebugStringA(line.c_str());
 		}
 
-		const std::filesystem::path& directory()
-		{
-			static const auto path = []
-			{
-				if (utils::steam::under_wine())
-				{
-					const auto home = utils::steam::wine_home();
-					if (!home.empty())
-					{
-						return home / ".competitive-plutonium-launcher";
-					}
-
-					log("Could not resolve the Wine home directory. Using LocalAppData.");
-				}
-
-				PWSTR appdata = nullptr;
-				if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &appdata)))
-				{
-					throw std::runtime_error("Could not find LocalAppData.");
-				}
-
-				const auto free_path = utils::finally([&] { CoTaskMemFree(appdata); });
-				return std::filesystem::path(appdata) / "competitive-plutonium-launcher";
-			}();
-			return path;
-		}
-
 		auto lock_store()
 		{
-			std::filesystem::create_directories(directory());
-			const auto path = directory() / "state.lock";
+			std::filesystem::create_directories(data_directory());
+			const auto path = data_directory() / "state.lock";
 			const auto handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
 				FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (handle == INVALID_HANDLE_VALUE)
@@ -79,12 +53,12 @@ namespace profiles
 
 		std::filesystem::path state_path()
 		{
-			return directory() / "state.json";
+			return data_directory() / "state.json";
 		}
 
 		std::filesystem::path snapshot_path(const unsigned int id)
 		{
-			return directory() / std::format("profile-{}.json", id);
+			return data_directory() / std::format("profile-{}.json", id);
 		}
 
 		template <typename T>
@@ -176,7 +150,12 @@ namespace profiles
 			config::user_config on_disk;
 			if (read_json(snapshot_path(id), on_disk))
 			{
-				// A headless shortcut can fill an empty folder while the GUI is open.
+				if (!settings.wanted_tools && on_disk.wanted_tools
+					&& settings.plutonium_install_path == on_disk.plutonium_install_path)
+			{
+				settings.wanted_tools = on_disk.wanted_tools;
+			}
+			// A headless shortcut can fill an empty folder while the GUI is open.
 				for (const auto& game : on_disk.games)
 				{
 					if (game.install_path.empty() || loaded_game_folders.contains(game.id))
@@ -278,6 +257,20 @@ namespace profiles
 			return settings;
 		}
 
+		void migrate_tool_selections(const index& state)
+		{
+			// Several profiles can share one install. Capture every legacy selection
+			// before any of them can change the files in that install.
+			for (const auto& entry : state.entries)
+			{
+				config::user_config settings;
+				if (read_json(snapshot_path(entry.id), settings) && tools::migrate_selection(settings))
+				{
+					write_snapshot(entry.id, settings);
+				}
+			}
+		}
+
 		void check_active(const index& state)
 		{
 			if (state.active != loaded_profile)
@@ -285,6 +278,33 @@ namespace profiles
 				throw std::runtime_error("Another launcher changed the active profile. Reopen this launcher.");
 			}
 		}
+	}
+
+	const std::filesystem::path& data_directory()
+	{
+		static const auto path = []
+		{
+			if (utils::steam::under_wine())
+			{
+				const auto home = utils::steam::wine_home();
+				if (!home.empty())
+				{
+					return home / ".competitive-plutonium-launcher";
+				}
+
+				log("Could not resolve the Wine home directory. Using LocalAppData.");
+			}
+
+			PWSTR appdata = nullptr;
+			if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &appdata)))
+			{
+				throw std::runtime_error("Could not find LocalAppData.");
+			}
+
+			const auto free_path = utils::finally([&] { CoTaskMemFree(appdata); });
+			return std::filesystem::path(appdata) / "competitive-plutonium-launcher";
+		}();
+		return path;
 	}
 
 	bool load(const bool live_config_valid)
@@ -295,6 +315,7 @@ namespace profiles
 			if (!std::filesystem::exists(state_path()))
 			{
 				index state;
+				tools::migrate_selection(config::info);
 				state.active = add_profile(state, "Default");
 				state.legacy_shortcuts_profile = state.active;
 				state.migrated_pluto_files = config::info.migrated_pluto_files;
@@ -307,6 +328,7 @@ namespace profiles
 
 			const auto state = read_index();
 			loaded_profile = state.active;
+			migrate_tool_selections(state);
 			const auto migrated = config::info.migrated_pluto_files || state.migrated_pluto_files;
 			can_save_snapshot = live_config_valid;
 			config::user_config settings;
@@ -403,6 +425,7 @@ namespace profiles
 		const auto lock = lock_store();
 		auto state = read_index();
 		find_entry(state, id);
+		migrate_tool_selections(state);
 		return read_profile(id);
 	}
 
@@ -499,6 +522,7 @@ namespace profiles
 				return;
 			}
 
+			migrate_tool_selections(state);
 			config::user_config settings;
 			if (!read_json(snapshot_path(find_entry(state, id)->id), settings))
 			{
@@ -549,6 +573,7 @@ namespace profiles
 			updater::pluto::start();
 		}
 
+		tools::queue_reconcile();
 		// installs, switches or removes DXVK for games whose branch or folder changed
 		dxvk::on_settings_saved();
 	}

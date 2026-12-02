@@ -12,6 +12,17 @@ namespace config
 		JS_OBJ(id, install_path, additional_args, compatibility_mode, steam_shortcut, dxvk_branch);
 	};
 
+	struct tool_selection
+	{
+		std::string game_id;
+		std::vector<std::string> ids;
+
+		bool operator==(const tool_selection&) const = default;
+		JS_OBJ(game_id, ids);
+	};
+
+	using tool_selections = std::vector<tool_selection>;
+
 	struct user_config
 	{
 		std::string username = "Unknown Soldier", last_game;
@@ -22,10 +33,11 @@ namespace config
 		bool close_on_launch = true;
 		bool show_debug_console = false;
 		std::string plutonium_install_path;
+		std::optional<tool_selections> wanted_tools;
 
 		JS_OBJ(username, last_game, games, show_startup_cinematic,
 			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console,
-			plutonium_install_path);
+			plutonium_install_path, wanted_tools);
 	};
 
 	extern user_config info;

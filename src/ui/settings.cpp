@@ -9,6 +9,7 @@
 #include "components/steam_shortcuts.hpp"
 #include "components/updater.hpp"
 #include "components/dxvk.hpp"
+#include "components/tools.hpp"
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
@@ -109,6 +110,7 @@ namespace settings
 			change_made = false;
 			steam_shortcuts::sync();
 			updater::pluto::start();
+			tools::queue_reconcile();
 		}
 
 		void browse_install_folder()

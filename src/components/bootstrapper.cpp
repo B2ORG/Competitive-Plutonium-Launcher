@@ -256,24 +256,14 @@ namespace bootstrapper
 			{
 				utils::plutonium::require_install_path();
 
-				if (online)
-				{
-					if (auto_patch_updates)
-					{
-						tools::check_tools_for_updates(game_id, progress);
-					}
-					else
-					{
-						printf("bootstrapper: auto_patch_updates is off, skipping tool updates\n");
-					}
-				}
-				else
-				{
-					printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
-				}
-
 				const auto dxvk_warning = sync_dxvk ? dxvk::sync(settings, online, progress) : std::string{};
 				if (!dxvk_warning.empty() && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
+				{
+					return;
+				}
+
+				tools::reconcile(online, progress, auto_patch_updates ? game_id : std::string{});
+				if (progress.cancelled())
 				{
 					return;
 				}
