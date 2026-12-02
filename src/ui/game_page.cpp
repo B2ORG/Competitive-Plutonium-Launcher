@@ -21,11 +21,13 @@ namespace game_page
 		constexpr auto play_width = 175.0f;
 		constexpr auto button_gap = 12.0f;
 		constexpr auto twitch_button_height = 38.0f;
+		constexpr auto twitch_button_padding = 20.0f;
+		constexpr auto twitch_font_size = 16.0f;
+		constexpr auto twitch_label = "Watch competitive players here!";
 		const auto x_pos = game_list::sidebar_width + padding;
 
 		draw::button play_button("##play", { play_width, button_height });
 		draw::button settings_button("##game_settings", { button_height, button_height });
-		draw::button twitch_button("##twitch_category", { tools_list::panel_width, twitch_button_height });
 
 		// TODO: replace this when we get proper images
 		void not_permanent_background(const ImVec2 origin, const ImVec2 size)
@@ -169,18 +171,23 @@ namespace game_page
 			}
 		}
 
+		float twitch_button_width()
+		{
+			return draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label).x
+				+ twitch_button_padding * 2.0f;
+		}
+
 		void draw_twitch_button(const ImVec2 pos, const std::wstring& url)
 		{
-			constexpr auto label = "Watch competitive players here!";
-			constexpr auto font_size = 16.0f;
+			draw::button twitch_button("##twitch_category", { twitch_button_width(), twitch_button_height });
 			const auto button = twitch_button.place(pos);
-			const auto text = draw::text_size(fonts::font_type::bold, font_size, label);
+			const auto text = draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label);
 
 			draw::rect_filled(button.min, button.max,
 				button.hovered ? IM_COL32(119, 62, 215, 255) : IM_COL32(105, 47, 199, 255), 5.0f);
-			draw::text_centered_y(fonts::font_type::bold, font_size,
+			draw::text_centered_y(fonts::font_type::bold, twitch_font_size,
 				std::floor((button.min.x + button.max.x - text.x) * 0.5f),
-				(button.min.y + button.max.y) * 0.5f, IM_COL32_WHITE, label);
+				(button.min.y + button.max.y) * 0.5f, IM_COL32_WHITE, twitch_label);
 
 			if (button.clicked && url.starts_with(L"https://"))
 			{
@@ -225,13 +232,17 @@ namespace game_page
 		draw_play_button(buttons_y);
 		draw_settings_button(buttons_y);
 
-		const ImVec2 twitch_pos{ origin.x + size.x - padding - tools_list::panel_width, origin.y + padding };
+		// bottom right corner, level with the bottom of the play button
+		const auto right = origin.x + size.x - padding;
+		const auto bottom = origin.y + size.y - padding;
+		const ImVec2 twitch_pos{ right - twitch_button_width(), bottom - twitch_button_height };
 		draw_twitch_button(twitch_pos, game->twitch_category_url);
 
 		if (launcher::get()->online_)
 		{
-			const ImVec2 tools_pos{ twitch_pos.x, twitch_pos.y + twitch_button_height + button_gap };
-			tools_list::draw(tools_pos, origin.y + size.y - padding - tools_pos.y);
+			// the tools panel keeps its top right spot and stops above the twitch button
+			const ImVec2 tools_pos{ right - tools_list::panel_width, origin.y + padding };
+			tools_list::draw(tools_pos, twitch_pos.y - button_gap - tools_pos.y);
 		}
 	}
 }
