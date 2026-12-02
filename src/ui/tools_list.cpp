@@ -74,7 +74,7 @@ namespace tools_list
 
 			const auto has_update = info.status == tools::state::update_available;
 			const auto needs_repair = info.status == tools::state::repair_available;
-			const auto second_button = info.wanted && !tool.mandatory && (!info.installed || has_update || needs_repair);
+			const auto second_button = info.wanted && (!info.installed || has_update || needs_repair);
 			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
 			ImGui::PushClipRect(pos, { second_button ? button_pos.x - 8.0f : right, pos.y + row_height }, true);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, pos.x, pos.y + 52.0f,
@@ -89,7 +89,7 @@ namespace tools_list
 				{
 					tools::set_wanted(tool, true);
 				}
-				if (info.wanted && !tool.mandatory
+				if (info.wanted
 					&& draw_action_button("##uninstall", { button_pos.x, button_pos.y + 30.0f },
 						"UNINSTALL", uninstall_colors))
 				{
@@ -106,18 +106,11 @@ namespace tools_list
 					tools::set_wanted(tool, true);
 				}
 			}
-			if (!tool.mandatory)
+			const auto uninstall_pos = has_update || needs_repair
+				? ImVec2{ button_pos.x, button_pos.y + 30.0f } : button_pos;
+			if (draw_action_button("##uninstall", uninstall_pos, "UNINSTALL", uninstall_colors))
 			{
-				const auto uninstall_pos = has_update || needs_repair
-					? ImVec2{ button_pos.x, button_pos.y + 30.0f } : button_pos;
-				if (draw_action_button("##uninstall", uninstall_pos, "UNINSTALL", uninstall_colors))
-				{
-					tools::set_wanted(tool, false);
-				}
-			}
-			else if (!has_update && !needs_repair)
-			{
-				draw_status_text("INSTALLED", right, name_y, grey);
+				tools::set_wanted(tool, false);
 			}
 		}
 	}

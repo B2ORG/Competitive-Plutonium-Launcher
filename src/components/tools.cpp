@@ -186,14 +186,6 @@ namespace tools
 					add(t);
 				}
 			}
-			// A mandatory tool in a mutually exclusive group is a default for that group.
-			for (const auto& t : registered_tools)
-			{
-				if (t.mandatory)
-				{
-					add(t);
-				}
-			}
 			return result;
 		}
 
@@ -1144,7 +1136,7 @@ namespace tools
 	void set_wanted(const tool& t, const bool wanted)
 	{
 		if (tasks_busy() || updater::pluto::needs_recovery() || utils::plutonium::install_path_error()
-			|| (!wanted && t.mandatory) || !config::info.wanted_tools)
+			|| !config::info.wanted_tools)
 		{
 			return;
 		}
