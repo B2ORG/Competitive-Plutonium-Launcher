@@ -6,6 +6,7 @@
 #include "components/window.hpp"
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
+#include "components/dxvk.hpp"
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
@@ -111,11 +112,6 @@ namespace settings
 			auto* debug_console = new toggle_setting("Debug Console",
 				"Next time you start the launcher, it will open the debug console", &config::info.show_debug_console);
 
-			const auto wine = utils::steam::under_wine();
-			auto* legacy_dxvk = new toggle_setting("Use DXVK 1.10.3",
-				wine ? "Unavailable under Wine or Proton" : "For GPUs without Vulkan 1.3 support",
-				wine ? nullptr : &config::info.use_legacy_dxvk);
-
 			auto* appdata = new button_setting("Plutonium Install Folder",
 				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
 
@@ -127,7 +123,7 @@ namespace settings
 			});
 
 			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
-				appdata, manual_migrate, debug_console, legacy_dxvk } };
+				appdata, manual_migrate, debug_console } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
@@ -148,9 +144,15 @@ namespace settings
 				"Add this game to your Steam library", &info.steam_shortcut);
 
 			const auto wine = utils::steam::under_wine();
-			auto* dxvk = new toggle_setting("DXVK (Vulkan)",
-				wine ? "Wine or Proton manages DXVK in its prefix" : "Install DXVK's d3d9.dll into the game folder",
-				wine ? nullptr : &info.install_dxvk);
+			std::vector<choice_setting::option> dxvk_options{ { "None", {} } };
+			for (const auto branch : dxvk::branches)
+			{
+				dxvk_options.push_back({ std::string{ branch }, std::string{ branch } });
+			}
+
+			auto* dxvk = new choice_setting("DXVK (Vulkan)",
+				wine ? "Wine or Proton manages DXVK in its prefix" : "Use 1.x for GPUs without Vulkan 1.3",
+				std::move(dxvk_options), wine ? nullptr : &info.dxvk_branch);
 
 			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut, dxvk } };
 		}
@@ -357,15 +359,12 @@ namespace settings
 
 		draw::button toggle_button("##toggle", { toggle_width, toggle_height });
 
-		const auto enabled = this->var_ != nullptr;
-		ImGui::BeginDisabled(!enabled);
 		const auto item = toggle_button.place({
 			pos.x + control_width - toggle_width,
 			pos.y + (control_height - toggle_height) * 0.5f
 		});
-		ImGui::EndDisabled();
 
-		if (enabled && item.clicked)
+		if (item.clicked)
 		{
 			*this->var_ = !*this->var_;
 			change_made = true;
@@ -374,21 +373,20 @@ namespace settings
 		const auto inset = 3.0f;
 		const auto knob = toggle_height - inset * 2.0f;
 
-		const auto on = enabled && *this->var_;
-		const auto background = on
+		const auto background = *this->var_
 			? IM_COL32(59, 130, 246, 255)
 			: IM_COL32(55, 65, 81, 255);
 
 		draw::rect_filled(item.min, item.max, background, toggle_height * 0.5f);
 
-		const auto knob_x = on
+		const auto knob_x = *this->var_
 			? item.max.x - inset - knob
 			: item.min.x + inset;
 
 		draw::rect_filled(
 			{ knob_x, item.min.y + inset },
 			{ knob_x + knob, item.min.y + inset + knob },
-			enabled ? IM_COL32_WHITE : IM_COL32(150, 150, 150, 255),
+			IM_COL32_WHITE,
 			knob * 0.5f);
 	}
 
@@ -431,6 +429,63 @@ namespace settings
 		{
 			this->on_click_();
 		}
+	}
+
+	void choice_setting::draw(const ImVec2 pos)
+	{
+		const auto enabled = this->var_ != nullptr;
+		const auto current = enabled
+			? std::ranges::find(this->options_, *this->var_, &option::value)
+			: this->options_.end();
+		const auto preview = current != this->options_.end() ? current->label : std::string{ "Unavailable" };
+
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, control_rounding);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
+		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, control_rounding);
+		ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+
+		const auto field_color = IM_COL32(255, 255, 255, 15);
+		const auto field_hover_color = IM_COL32(255, 255, 255, 30);
+
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, field_color);
+		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, field_hover_color);
+		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, field_hover_color);
+		ImGui::PushStyleColor(ImGuiCol_Button, field_color);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, field_hover_color);
+		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
+		ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(17, 24, 38, 255));
+		ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(59, 130, 246, 200));
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 30));
+		ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 45));
+
+		ImGui::SetCursorScreenPos(pos);
+		ImGui::SetNextItemWidth(control_width);
+
+		ImGui::BeginDisabled(!enabled);
+		if (ImGui::BeginCombo("##choice", preview.c_str()))
+		{
+			for (const auto& entry : this->options_)
+			{
+				const auto selected = enabled && *this->var_ == entry.value;
+				if (ImGui::Selectable(entry.label.c_str(), selected) && !selected)
+				{
+					*this->var_ = entry.value;
+					change_made = true;
+				}
+
+				if (selected)
+				{
+					ImGui::SetItemDefaultFocus();
+				}
+			}
+
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+
+		ImGui::PopStyleColor(10);
+		ImGui::PopStyleVar(5);
 	}
 
 	void open_settings()

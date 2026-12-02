@@ -7,9 +7,9 @@ namespace config
 		std::string id, install_path, additional_args;
 		bool compatibility_mode = false;
 		bool steam_shortcut = false;
-		bool install_dxvk = false;
+		std::string dxvk_branch; // empty = none, otherwise "3.x" or "1.x"
 
-		JS_OBJ(id, install_path, additional_args, compatibility_mode, steam_shortcut, install_dxvk);
+		JS_OBJ(id, install_path, additional_args, compatibility_mode, steam_shortcut, dxvk_branch);
 	};
 
 	struct user_config
@@ -21,10 +21,9 @@ namespace config
 		bool auto_patch_updates = true;
 		bool close_on_launch = true;
 		bool show_debug_console = false;
-		bool use_legacy_dxvk = false;
 
 		JS_OBJ(username, last_game, games, show_startup_cinematic,
-			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console, use_legacy_dxvk);
+			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console);
 	};
 
 	extern user_config info;

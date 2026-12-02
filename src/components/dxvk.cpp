@@ -16,8 +16,7 @@ namespace dxvk
 {
 	namespace
 	{
-		constexpr std::string_view release_api = "https://api.github.com/repos/doitsujin/dxvk/releases/";
-		constexpr std::string_view legacy_tag = "v1.10.3";
+		constexpr std::string_view release_api = "https://api.github.com/repos/doitsujin/dxvk/releases?per_page=100";
 		constexpr auto dll_name = L"d3d9.dll";
 		constexpr size_t max_download = 64 * 1024 * 1024;
 		constexpr size_t max_archive = 160 * 1024 * 1024;
@@ -71,43 +70,71 @@ namespace dxvk
 			return body;
 		}
 
-		release get_release(const bool legacy, const overlay::progress& progress)
+		// "3.x" -> '3'. Returns 0 for anything that isn't an offered branch.
+		char branch_major(const std::string& branch)
 		{
-			const auto endpoint = legacy ? std::format("tags/{}", legacy_tag) : "latest";
-			const auto body = fetch(std::format("{}{}", release_api, endpoint),
-				"Checking DXVK releases...", 2 * 1024 * 1024, progress);
+			return std::ranges::find(branches, branch) != branches.end() ? branch.front() : '\0';
+		}
+
+		bool is_valid_tag(const std::string& tag)
+		{
+			return tag.size() >= 2 && tag.size() <= 64 && tag.front() == 'v'
+				&& tag[1] >= '0' && tag[1] <= '9'
+				&& tag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_", 1)
+					== std::string::npos;
+		}
+
+		bool get_bool(const rapidjson::Value& obj, const char* name)
+		{
+			return obj.HasMember(name) && obj[name].IsBool() && obj[name].GetBool();
+		}
+
+		// Newest stable release whose tag is v<major>.*, e.g. v3.2 for "3.x" or v1.10.3 for "1.x".
+		release get_release(const char major, const overlay::progress& progress)
+		{
+			const auto body = fetch(std::string{ release_api },
+				"Checking DXVK releases...", 4 * 1024 * 1024, progress);
 			rapidjson::Document json;
-			if (json.Parse(body.data(), body.size()).HasParseError() || !json.IsObject()
-				|| !json.HasMember("tag_name") || !json["tag_name"].IsString()
-				|| !json.HasMember("assets") || !json["assets"].IsArray())
+			if (json.Parse(body.data(), body.size()).HasParseError() || !json.IsArray())
 			{
 				throw std::runtime_error("Invalid DXVK release metadata.");
 			}
 
-			const std::string tag(json["tag_name"].GetString(), json["tag_name"].GetStringLength());
-			if (tag.size() < 2 || tag.size() > 64 || tag.front() != 'v'
-				|| tag[1] < '0' || tag[1] > '9' || (legacy && tag != legacy_tag)
-				|| tag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_", 1)
-					!= std::string::npos)
+			const std::string prefix{ 'v', major, '.' };
+			for (const auto& entry : json.GetArray())
 			{
-				throw std::runtime_error("Invalid DXVK release tag.");
+				if (!entry.IsObject() || !entry.HasMember("tag_name") || !entry["tag_name"].IsString()
+					|| !entry.HasMember("assets") || !entry["assets"].IsArray()
+					|| get_bool(entry, "draft") || get_bool(entry, "prerelease"))
+				{
+					continue;
+				}
+
+				const std::string tag(entry["tag_name"].GetString(), entry["tag_name"].GetStringLength());
+				if (!tag.starts_with(prefix) || !is_valid_tag(tag))
+				{
+					continue;
+				}
+
+				const auto basename = "dxvk-" + tag.substr(1);
+				const auto name = basename + ".tar.gz";
+				const auto url = std::format("https://github.com/doitsujin/dxvk/releases/download/{}/{}", tag, name);
+				for (const auto& asset : entry["assets"].GetArray())
+				{
+					if (asset.IsObject() && asset.HasMember("name") && asset["name"].IsString()
+						&& std::string_view(asset["name"].GetString(), asset["name"].GetStringLength()) == name
+						&& asset.HasMember("browser_download_url") && asset["browser_download_url"].IsString()
+						&& std::string_view(asset["browser_download_url"].GetString(),
+							asset["browser_download_url"].GetStringLength()) == url)
+					{
+						return { tag, basename, url };
+					}
+				}
+
+				throw std::runtime_error(std::format("DXVK {} has no matching archive.", tag));
 			}
 
-			const auto basename = "dxvk-" + tag.substr(1);
-			const auto name = basename + ".tar.gz";
-			const auto url = std::format("https://github.com/doitsujin/dxvk/releases/download/{}/{}", tag, name);
-			for (const auto& asset : json["assets"].GetArray())
-			{
-				if (asset.IsObject() && asset.HasMember("name") && asset["name"].IsString()
-					&& std::string_view(asset["name"].GetString(), asset["name"].GetStringLength()) == name
-					&& asset.HasMember("browser_download_url") && asset["browser_download_url"].IsString()
-					&& std::string_view(asset["browser_download_url"].GetString(),
-						asset["browser_download_url"].GetStringLength()) == url)
-				{
-					return { tag, basename, url };
-				}
-			}
-			throw std::runtime_error("The DXVK release has no matching archive.");
+			throw std::runtime_error(std::format("No DXVK {}.x release was found.", major));
 		}
 
 		std::string unzip_gzip(std::string_view gzip, const overlay::progress& progress)
@@ -526,13 +553,20 @@ namespace dxvk
 			}
 		}
 
-		void sync_game(const config::game_settings& settings, const bool legacy,
-			const overlay::progress& progress)
+		void sync_game(const config::game_settings& settings, const overlay::progress& progress)
 		{
+			const auto major = branch_major(settings.dxvk_branch);
+			const auto enabled = major != '\0';
+			if (!enabled && !settings.dxvk_branch.empty())
+			{
+				printf("dxvk: unknown branch \"%s\" for %s, treating it as none\n",
+					settings.dxvk_branch.c_str(), settings.id.c_str());
+			}
+
 			const auto state_path = utils::plutonium::get_appdata_path()
 				/ std::format("launcher-dxvk-{}.json", settings.id);
 			auto state = read_state(state_path);
-			if (!settings.install_dxvk && state.files.empty())
+			if (!enabled && state.files.empty())
 			{
 				return;
 			}
@@ -544,7 +578,7 @@ namespace dxvk
 			{
 				directory = std::filesystem::canonical(configured);
 			}
-			else if (settings.install_dxvk)
+			else if (enabled)
 			{
 				throw std::runtime_error("Set a valid game folder before installing DXVK.");
 			}
@@ -559,18 +593,18 @@ namespace dxvk
 			}
 			const auto old_id = matched ? matched->file_id : std::string{};
 			const auto old_version = matched ? matched->version : std::string{};
-			if (!settings.install_dxvk)
+			if (!enabled)
 			{
 				existing.reset();
 			}
 
 			const auto before = state.files.size();
-			clean_previous_folders(state, settings.install_dxvk ? folder : std::string{});
+			clean_previous_folders(state, enabled ? folder : std::string{});
 			if (relocated || state.files.size() != before)
 			{
 				save_state(state_path, state);
 			}
-			if (!settings.install_dxvk || progress.cancelled())
+			if (!enabled || progress.cancelled())
 			{
 				return;
 			}
@@ -580,7 +614,7 @@ namespace dxvk
 				throw std::runtime_error("Kept the existing unmanaged d3d9.dll.");
 			}
 
-			const auto version = get_release(legacy, progress);
+			const auto version = get_release(major, progress);
 			if (old_version == version.tag)
 			{
 				printf("dxvk: %s is already installed for %s\n", version.tag.c_str(), settings.id.c_str());
@@ -645,10 +679,10 @@ namespace dxvk
 		}
 	}
 
-	std::string sync(const config::game_settings& settings, const bool legacy, const bool online,
+	std::string sync(const config::game_settings& settings, const bool online,
 		const overlay::progress& progress)
 	{
-		if (utils::steam::under_wine() || progress.cancelled() || (settings.install_dxvk && !online))
+		if (utils::steam::under_wine() || progress.cancelled() || (!settings.dxvk_branch.empty() && !online))
 		{
 			return {};
 		}
@@ -666,7 +700,7 @@ namespace dxvk
 				throw std::runtime_error("DXVK sync is busy. Try again on the next launch.");
 			}
 			const auto unlock = utils::finally([&] { ReleaseMutex(mutex.get()); });
-			sync_game(settings, legacy, progress);
+			sync_game(settings, progress);
 		}
 		catch (const std::exception& e)
 		{
