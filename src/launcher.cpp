@@ -15,6 +15,7 @@
 #include "ui/game_page.hpp"
 #include "ui/name_prompt.hpp"
 #include "ui/settings.hpp"
+#include "ui/profiles.hpp"
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
@@ -128,27 +129,19 @@ namespace launcher
 						}
 					}
 					overlay::draw();
+					profiles_ui::draw();
 				}
 			}
 
 			ImGui::End();
 			ImGui::PopStyleVar(2);
 		}
+	}
 
-		void set_game_selection(const std::string& id)
-		{
-			for (const auto& game : supported_games)
-			{
-				if (game->id == id)
-				{
-					get()->current_game_ = game;
-					return;
-				}
-			}
-
-			// default to the first game
-			get()->current_game_ = supported_games.at(0);
-		}
+	void set_game_selection(const std::string& id)
+	{
+		const auto it = std::ranges::find(supported_games, id, &game::id);
+		get()->current_game_ = it == supported_games.end() ? supported_games.front() : *it;
 	}
 
 	std::vector<game*> launcher::get_supported_games()

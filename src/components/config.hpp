@@ -32,6 +32,9 @@ namespace config
 
 	game_settings& get_game_settings(const std::string& id);
 
+	// saves the active profile and launcher-config.json
 	bool save();
+	// launcher-config.json only
+	bool save_live();
 	bool load();
 }

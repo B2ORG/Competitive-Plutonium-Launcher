@@ -641,6 +641,14 @@ namespace settings
 		show_page(std::move(next_page), "Applies to all games", IM_COL32_WHITE);
 	}
 
+	void close_settings()
+	{
+		if (open)
+		{
+			close();
+		}
+	}
+
 	void open_game_settings(const launcher::game& game)
 	{
 		save_config();

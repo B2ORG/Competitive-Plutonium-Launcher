@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "config.hpp"
+#include "profiles.hpp"
 
 #include <utils/plutonium.hpp>
 #include <utils/json_struct.hpp>
@@ -32,36 +33,52 @@ namespace config
 
 	bool save()
 	{
-		const auto path = get_config_path();
-		const auto json = JS::serializeStruct(info);
-		auto temp = path;
-		temp += std::format(".{}.tmp", GetCurrentProcessId());
-		std::error_code error;
-		std::filesystem::create_directories(path.parent_path(), error);
-		if (error)
-		{
-			return false;
-		}
+		return profiles::save();
+	}
 
-		std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-		file.write(json.data(), static_cast<std::streamsize>(json.size()));
-		file.close();
-		if (file && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
-		{
-			return true;
-		}
-		std::filesystem::remove(temp, error);
-		return false;
+	bool save_live()
+	{
+		return utils::io::write_file_atomically(get_config_path(), JS::serializeStruct(info));
 	}
 
 	bool load()
 	{
 		const auto path = get_config_path();
-		if (!utils::io::file_exists(path))
+		const auto exists = utils::io::file_exists(path);
+		bool valid = false;
+		try
 		{
-			auto* l = launcher::get();
+			if (exists)
+			{
+				const auto data = utils::io::read_file(path);
+				JS::ParseContext context(data);
+				user_config live;
+				if (context.parseTo(live) == JS::Error::NoError)
+				{
+					info = std::move(live);
+					valid = true;
+				}
+			}
+		}
+		catch (...)
+		{
+		}
+
+		// Decided before profiles load: the first start creates the Default profile, and a
+		// self-update can restart the graphical launcher before the name prompt was answered.
+		auto* l = launcher::get();
+		if (!exists)
+		{
 			l->first_start_ = true;
-			// A self-update can restart the graphical launcher before the name prompt.
+		}
+
+		if (profiles::load(valid))
+		{
+			return true;
+		}
+
+		if (!exists)
+		{
 			if (l->headless_)
 			{
 				save();
@@ -69,17 +86,6 @@ namespace config
 			return true;
 		}
 
-		try
-		{
-			const auto data = utils::io::read_file(path);
-			JS::ParseContext context(data);
-			context.parseTo(info);
-		}
-		catch (...)
-		{
-			return false;
-		}
-
-		return true;
+		return valid;
 	}
 }

@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "io.hpp"
+#include "finally.hpp"
 
 namespace utils::io
 {
@@ -17,6 +18,34 @@ namespace utils::io
 	bool move_file(const std::filesystem::path& src, const std::filesystem::path& target)
 	{
 		return MoveFileW(src.wstring().data(), target.wstring().data()) == TRUE;
+	}
+
+	bool write_file_atomically(const std::filesystem::path& path, const std::string& data)
+	{
+		std::error_code error;
+		std::filesystem::create_directories(path.parent_path(), error);
+		if (error)
+		{
+			return false;
+		}
+
+		GUID id;
+		wchar_t suffix[39];
+		if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, suffix, ARRAYSIZE(suffix)))
+		{
+			return false;
+		}
+
+		auto temp = path;
+		temp += suffix;
+		temp += L".tmp";
+		const auto cleanup = finally([&] { DeleteFileW(temp.c_str()); });
+		std::ofstream file(temp, std::ios::binary);
+		file.write(data.data(), static_cast<std::streamsize>(data.size()));
+		file.close();
+
+		return file.good() && MoveFileExW(temp.c_str(), path.c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 	}
 
 	bool file_exists(const std::string& file)

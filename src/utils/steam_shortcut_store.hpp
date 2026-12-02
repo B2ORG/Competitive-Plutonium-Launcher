@@ -9,6 +9,7 @@ namespace utils::steam
 	};
 
 	bool under_wine();
+	std::filesystem::path wine_home();
 	std::filesystem::path shortcut_root();
 	bool is_client_running(const std::filesystem::path& root);
 

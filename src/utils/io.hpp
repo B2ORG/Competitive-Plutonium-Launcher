@@ -4,6 +4,7 @@ namespace utils::io
 {
 	bool remove_file(const std::filesystem::path& file);
 	bool move_file(const std::filesystem::path& src, const std::filesystem::path& target);
+	bool write_file_atomically(const std::filesystem::path& path, const std::string& data);
 	bool file_exists(const std::string& file);
 	bool write_file(const std::string& file, const std::string& data, bool append = false);
 	bool read_file(const std::string& file, std::string* data);
