@@ -9,6 +9,10 @@
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
+#include <utils/plutonium.hpp>
+
+#include <cstdlib>
+#include <memory>
 
 namespace headless
 {
@@ -106,6 +110,25 @@ namespace headless
 		attach_console();
 		overlay::set_listener(print_status);
 
+		if (const auto* error = utils::plutonium::install_path_error())
+		{
+			message(error);
+			Sleep(5000);
+			return 1;
+		}
+
+		// A batch file generated before a folder change must not launch from the previous install.
+		wchar_t* folder = nullptr;
+		const auto read_error = _wdupenv_s(&folder, nullptr, L"CPL_SHORTCUT_INSTALL_FOLDER");
+		const std::unique_ptr<wchar_t, decltype(&std::free)> shortcut_folder(folder, std::free);
+		if (read_error || (shortcut_folder
+			&& !utils::plutonium::same_install_path(shortcut_folder.get(), utils::plutonium::get_install_path())))
+		{
+			message("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
+			Sleep(5000);
+			return 1;
+		}
+
 		// a self update replaced this exe, so the link has to follow the new file
 		steam_shortcuts::refresh_launcher_link();
 
@@ -142,6 +165,13 @@ namespace headless
 
 		// also recovers an interrupted update when offline
 		updater::pluto::start(true);
+
+		if (const auto* error = utils::plutonium::install_path_error())
+		{
+			message(error);
+			Sleep(5000);
+			return 1;
+		}
 
 		if (game && l->online_ && config::info.auto_patch_updates)
 		{

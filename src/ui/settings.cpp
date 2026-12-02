@@ -2,10 +2,12 @@
 
 #include "settings.hpp"
 #include "title_bar.hpp"
+#include "overlay.hpp"
 
 #include "components/window.hpp"
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
+#include "components/updater.hpp"
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
@@ -51,13 +53,98 @@ namespace settings
 			return item.clicked;
 		}
 
-		void open_appdata_folder()
+		void show_install_error(const char* message)
 		{
-			const auto path = utils::plutonium::get_appdata_path();
-			ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+			MessageBoxA(window::window_handle, message, "Plutonium Install Folder", MB_OK | MB_ICONWARNING);
 		}
 
-		std::string safe_draw_path(std::string& text, const float size, const float max_width)
+		void open_install_folder()
+		{
+			try
+			{
+				const auto path = utils::plutonium::get_install_path();
+				std::error_code error;
+				if (path.is_absolute() && std::filesystem::is_directory(path, error)
+					&& reinterpret_cast<INT_PTR>(ShellExecuteW(window::window_handle, L"open", path.c_str(),
+						nullptr, nullptr, SW_SHOWNORMAL)) > 32)
+				{
+					return;
+				}
+			}
+			catch (const std::filesystem::filesystem_error&)
+			{
+			}
+			show_install_error("Could not open the configured Plutonium install folder.");
+		}
+
+		bool can_change_install_folder()
+		{
+			if (updater::pluto::updating() || overlay::busy())
+			{
+				show_install_error("Wait for the current task to finish before changing the install folder.");
+				return false;
+			}
+			return true;
+		}
+
+		void set_install_folder(std::string folder)
+		{
+			auto& current = config::info.plutonium_install_path;
+			if (current == folder)
+			{
+				return;
+			}
+
+			std::swap(current, folder);
+			if (!config::save())
+			{
+				std::swap(current, folder);
+				show_install_error("Could not save the Plutonium install folder.");
+				return;
+			}
+
+			change_made = false;
+			steam_shortcuts::sync();
+			updater::pluto::start();
+		}
+
+		void browse_install_folder()
+		{
+			if (!can_change_install_folder())
+			{
+				return;
+			}
+			const auto initial = utils::plutonium::install_path_error()
+				? utils::plutonium::get_launcher_data_path() : utils::plutonium::get_install_path();
+			const auto folder = utils::dialog::pick_folder_path(window::window_handle, L"Select Plutonium install folder", initial);
+			if (!folder)
+			{
+				return;
+			}
+			if (const auto* error = utils::plutonium::install_path_error(*folder))
+			{
+				show_install_error(error);
+				return;
+			}
+			const auto utf8 = folder->u8string();
+			set_install_folder({ utf8.begin(), utf8.end() });
+		}
+
+		void reset_install_folder()
+		{
+			if (!config::info.plutonium_install_path.empty() && can_change_install_folder())
+			{
+				if (utils::plutonium::same_install_path(utils::plutonium::get_launcher_data_path(),
+					utils::plutonium::get_regular_install_path()))
+				{
+					show_install_error("The default folder points to the regular Plutonium install.");
+					return;
+				}
+				set_install_folder({});
+			}
+		}
+
+		std::string safe_draw_path(const std::string& text, const float size, const float max_width)
 		{
 			if (draw::text_size(fonts::font_type::regular, size, text).x <= max_width)
 			{
@@ -70,6 +157,10 @@ namespace settings
 				&& draw::text_size(fonts::font_type::regular, size, std::format("...{}", tail)).x > max_width)
 			{
 				tail.remove_prefix(1);
+				while (!tail.empty() && (static_cast<unsigned char>(tail.front()) & 0xC0) == 0x80)
+				{
+					tail.remove_prefix(1);
+				}
 			}
 
 			return std::format("...{}", tail);
@@ -110,18 +201,28 @@ namespace settings
 			auto* debug_console = new toggle_setting("Debug Console",
 				"Next time you start the launcher, it will open the debug console", &config::info.show_debug_console);
 
-			auto* appdata = new button_setting("Plutonium Install Folder",
-				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
+			auto* install_folder = new directory_setting("Plutonium Install Folder", {},
+				&config::info.plutonium_install_path, browse_install_folder, "Default");
+
+			auto* open_folder = new button_setting("Open Install Folder", {}, "OPEN", open_install_folder);
+			auto* reset_folder = new button_setting("Use Default Folder", {}, "RESET", reset_install_folder);
 
 			// TODO: remove this after a bit of time.
 			auto* manual_migrate = new button_setting("Copy Plutonium Configs",
 				"If your configs were not copied over already, click this button", "COPY", []()
 			{
-				migrator::run();
+				if (const auto* error = utils::plutonium::install_path_error())
+				{
+					show_install_error(error);
+				}
+				else
+				{
+					migrator::run();
+				}
 			});
 
 			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
-				appdata, manual_migrate, debug_console } };
+				install_folder, open_folder, reset_folder, manual_migrate, debug_console } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
@@ -389,7 +490,7 @@ namespace settings
 		draw::rect_filled(pos, field_max, field_color, control_rounding);
 
 		const auto empty = (*this->var_).empty();
-		const auto shown = empty ? std::string{ "Not set" } : safe_draw_path(*this->var_, 15.0f, field_width - 20.0f);
+		const auto shown = empty ? this->empty_label_ : safe_draw_path(*this->var_, 15.0f, field_width - 20.0f);
 
 		draw::text_centered_y(fonts::font_type::regular, 15.0f,
 			pos.x + 10.0f, pos.y + control_height * 0.5f,
@@ -398,6 +499,11 @@ namespace settings
 		// browse button
 		if (draw_button("##browse", { field_max.x + gap, pos.y }, browse_width, "BROWSE"))
 		{
+			if (this->browse_)
+			{
+				this->browse_();
+				return;
+			}
 			const auto folder = utils::dialog::pick_folder(window::window_handle, L"Select game folder", *this->var_);
 			if (folder)
 			{

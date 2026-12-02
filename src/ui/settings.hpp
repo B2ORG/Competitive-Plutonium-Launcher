@@ -36,8 +36,9 @@ namespace settings
 	class directory_setting final : public setting
 	{
 	public:
-		directory_setting(const std::string name, const std::string description, std::string* var)
-			: setting(name, description), var_(var)
+		directory_setting(const std::string name, const std::string description, std::string* var,
+			std::function<void()> browse = {}, std::string empty_label = "Not set")
+			: setting(name, description), var_(var), browse_(std::move(browse)), empty_label_(std::move(empty_label))
 		{
 		}
 
@@ -45,6 +46,10 @@ namespace settings
 
 	public:
 		std::string* var_;
+
+	private:
+		std::function<void()> browse_;
+		std::string empty_label_;
 	};
 
 	class text_setting final : public setting
