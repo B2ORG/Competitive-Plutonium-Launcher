@@ -5,6 +5,8 @@
 #include "title_bar.hpp"
 
 #include <components/profiles.hpp>
+#include <components/steam_shortcuts.hpp>
+#include <components/window.hpp>
 #include <utils/imgui/draw.hpp>
 
 namespace profiles_ui
@@ -237,7 +239,10 @@ namespace profiles_ui
 			draw_header();
 			ImGui::SetCursorPos({ popup_padding, header_height + 12.0f });
 			const auto busy = profiles::switching_blocked();
-			const auto footer_height = 3.0f * ImGui::GetFrameHeightWithSpacing() + ImGui::GetTextLineHeightWithSpacing();
+			const auto has_shortcut_status = !steam_shortcuts::status().empty();
+			const auto show_restart = steam_shortcuts::can_restart_steam();
+			const auto footer_height = (show_restart ? 4.0f : 3.0f) * ImGui::GetFrameHeightWithSpacing()
+				+ (has_shortcut_status ? 2.0f : 1.0f) * ImGui::GetTextLineHeightWithSpacing();
 			draw_list(std::max(32.0f, ImGui::GetContentRegionAvail().y - footer_height));
 
 			ImGui::BeginDisabled(busy || catalog.entries.empty());
@@ -267,6 +272,14 @@ namespace profiles_ui
 				ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(251, 191, 36, 255));
 				ImGui::TextWrapped("%s", error.c_str());
 				ImGui::PopStyleColor();
+			}
+			if (has_shortcut_status)
+			{
+				ImGui::TextWrapped("%s", steam_shortcuts::status().c_str());
+			}
+			if (show_restart && ImGui::Button("Restart Steam"))
+			{
+				steam_shortcuts::restart_steam(window::window_handle);
 			}
 			ImGui::EndPopup();
 		}

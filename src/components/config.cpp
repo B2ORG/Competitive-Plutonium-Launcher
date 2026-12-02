@@ -36,9 +36,9 @@ namespace config
 		return profiles::save();
 	}
 
-	bool save_live()
+	bool save_live(const user_config& settings)
 	{
-		return utils::io::write_file_atomically(get_config_path(), JS::serializeStruct(info));
+		return utils::io::write_file_atomically(get_config_path(), JS::serializeStruct(settings));
 	}
 
 	bool load()

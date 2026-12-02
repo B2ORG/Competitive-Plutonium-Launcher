@@ -50,31 +50,55 @@ namespace bootstrapper
 			}
 		}
 
-		std::wstring widen_launch_args(const std::string& args)
+		std::wstring widen_launch_args(const std::string& args, const UINT code_page = CP_ACP)
 		{
-			// Preserve the code page used by CreateProcessA for existing game settings.
 			const auto size = static_cast<int>(args.size());
-			std::wstring wide(MultiByteToWideChar(CP_ACP, 0, args.data(), size, nullptr, 0), L'\0');
+			const auto flags = code_page == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+			std::wstring wide(MultiByteToWideChar(code_page, flags, args.data(), size, nullptr, 0), L'\0');
 			if (!wide.empty())
 			{
-				MultiByteToWideChar(CP_ACP, 0, args.data(), size, wide.data(), static_cast<int>(wide.size()));
+				MultiByteToWideChar(code_page, flags, args.data(), size, wide.data(), static_cast<int>(wide.size()));
+			}
+			else if (code_page == CP_UTF8 && !args.empty())
+			{
+				// Existing Windows library discovery can store paths in the system code page.
+				return widen_launch_args(args);
 			}
 			return wide;
 		}
 
-		bool launch(const std::filesystem::path& bootstrapper_path, const config::game_settings& settings,
-			const std::string& binary_name, const std::string& username)
+		std::wstring quote_argument(const std::wstring_view value)
 		{
-			const auto working_dir = utils::plutonium::get_install_path();
+			std::wstring result = L"\"";
+			size_t backslashes = 0;
+			for (const auto ch : value)
+			{
+				if (ch == L'\\')
+				{
+					++backslashes;
+					continue;
+				}
+				result.append(ch == L'"' ? 2 * backslashes + 1 : backslashes, L'\\');
+				backslashes = 0;
+				result += ch;
+			}
+			result.append(2 * backslashes, L'\\');
+			return result + L'"';
+		}
 
-			const auto args = std::format(
-				"{} \"{}\" -lan +name \"{}\" +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
-				binary_name,
-				settings.install_path,
-				username,
-				settings.additional_args
-			);
-			auto launch_cmd = std::format(L"\"{}\" {}", bootstrapper_path.native(), widen_launch_args(args));
+		HANDLE launch(const std::string& vanilla_binary_name, const bool compatibility_mode, const std::wstring& args)
+		{
+			utils::plutonium::require_install_path();
+			restore_name();
+			if (compatibility_mode)
+			{
+				rename_bin(vanilla_binary_name);
+			}
+
+			const auto working_dir = utils::plutonium::get_install_path();
+			const auto bootstrapper_path = working_dir / "bin" / (compatibility_mode
+				? vanilla_binary_name : ORIGINAL_BOOTSTRAPPER_NAME);
+			auto launch_cmd = std::format(L"\"{}\" {}", bootstrapper_path.native(), args);
 
 			printf("Command: %ls\n", launch_cmd.c_str());
 
@@ -83,17 +107,14 @@ namespace bootstrapper
 			si.cb = sizeof(si);
 
 			if (!CreateProcessW(bootstrapper_path.c_str(), launch_cmd.data(), nullptr, nullptr, false, NULL, nullptr,
-				working_dir.c_str(),
-				&si, &pi))
+				working_dir.c_str(), &si, &pi))
 			{
 				printf("Failed to start the game (error %lu)\n", GetLastError());
-				return false;
+				return nullptr;
 			}
 
-			CloseHandle(pi.hProcess);
 			CloseHandle(pi.hThread);
-
-			return true;
+			return pi.hProcess;
 		}
 	}
 
@@ -153,6 +174,41 @@ namespace bootstrapper
 		});
 	}
 
+	std::filesystem::path find_game_folder(const launcher::game& game)
+	{
+		for (const auto& library : utils::steam::get_library_paths())
+		{
+			const auto steam_path = library / "steamapps" / "common" / game.steam_folder_name;
+			printf("Steam folder: %ls\n", steam_path.c_str());
+			if (utils::io::directory_exists(steam_path))
+			{
+				return steam_path;
+			}
+		}
+		return {};
+	}
+
+	int run_shortcut(const launcher::game& game, const config::game_settings& settings)
+	{
+		const auto args = std::format(
+			L"{} {} -lan +name {} +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
+			widen_launch_args(game.binary_name), quote_argument(widen_launch_args(settings.install_path, CP_UTF8)),
+			quote_argument(widen_launch_args(config::info.username, CP_UTF8)),
+			widen_launch_args(settings.additional_args, CP_UTF8));
+		const auto process = launch(game.vanilla_binary_name, settings.compatibility_mode, args);
+		if (!process)
+		{
+			throw std::runtime_error("Could not start the game.");
+		}
+
+		// Keep the Steam shortcut's process chain alive for as long as the game runs.
+		DWORD result = 1;
+		WaitForSingleObject(process, INFINITE);
+		GetExitCodeProcess(process, &result);
+		CloseHandle(process);
+		return static_cast<int>(result);
+	}
+
 	void run()
 	{
 		const auto game = launcher::get()->current_game_;
@@ -167,22 +223,13 @@ namespace bootstrapper
 
 		if (game_settings.install_path.empty())
 		{
-			for (const auto& library : utils::steam::get_library_paths())
+			game_settings.install_path = find_game_folder(*game).generic_string();
+			if (!game_settings.install_path.empty())
 			{
-				const auto steam_path =
-					library / "steamapps" / "common" / game->steam_folder_name;
-
-				printf("Steam folder: %s\n", steam_path.generic_string().c_str());
-
-				if (utils::io::directory_exists(steam_path))
+				config::save();
+				if (game_settings.steam_shortcut)
 				{
-					game_settings.install_path = steam_path.generic_string();
-					config::save();
-					if (game_settings.steam_shortcut)
-					{
-						steam_shortcuts::sync();
-					}
-					break;
+					steam_shortcuts::sync();
 				}
 			}
 		}
@@ -236,25 +283,17 @@ namespace bootstrapper
 					return;
 				}
 
-				utils::plutonium::require_install_path();
-				restore_name();
-
-				if (settings.compatibility_mode)
-				{
-					rename_bin(vanilla_binary_name);
-				}
-
-				const auto bin_dir = get_bin_path();
-				const auto bootstrapper_path = bin_dir / (settings.compatibility_mode
-					? vanilla_binary_name
-					: ORIGINAL_BOOTSTRAPPER_NAME);
-
-				if (!launch(bootstrapper_path, settings, binary_name, username))
+				const auto args = std::format(
+					"{} \"{}\" -lan +name \"{}\" +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
+					binary_name, settings.install_path, username, settings.additional_args);
+				const auto process = launch(vanilla_binary_name, settings.compatibility_mode, widen_launch_args(args));
+				if (!process)
 				{
 					progress("Could not start the game", 0.0f);
 					progress.wait(10.0f);
 					return;
 				}
+				CloseHandle(process);
 
 				if (progress.wait(3.0f) && close_on_launch)
 				{

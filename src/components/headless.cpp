@@ -3,6 +3,7 @@
 #include "headless.hpp"
 #include "bootstrapper.hpp"
 #include "dxvk.hpp"
+#include "profiles.hpp"
 #include "steam_shortcuts.hpp"
 #include "tools.hpp"
 #include "updater.hpp"
@@ -13,7 +14,9 @@
 #include <utils/plutonium.hpp>
 
 #include <cstdlib>
+#include <charconv>
 #include <memory>
+#include <optional>
 
 namespace headless
 {
@@ -25,20 +28,14 @@ namespace headless
 		// print to the console of the batch file that started us
 		void attach_console()
 		{
-			if (!AttachConsole(ATTACH_PARENT_PROCESS))
+			if (!AttachConsole(ATTACH_PARENT_PROCESS) && GetLastError() != ERROR_ACCESS_DENIED)
 			{
+				output = GetStdHandle(STD_ERROR_HANDLE);
 				return;
 			}
 
 			output = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
 				nullptr, OPEN_EXISTING, 0, nullptr);
-
-			if (config::info.show_debug_console)
-			{
-				FILE* f;
-				freopen_s(&f, "CONOUT$", "w", stdout);
-				freopen_s(&f, "CONOUT$", "w", stderr);
-			}
 		}
 
 		void write(const std::string& text)
@@ -96,19 +93,63 @@ namespace headless
 
 			return nullptr;
 		}
+
+		struct arguments
+		{
+			std::string game;
+			std::optional<unsigned int> profile;
+		};
+
+		arguments parse_arguments(const int argc, char* const argv[])
+		{
+			if (!argc)
+			{
+				return {};
+			}
+			const std::string_view game(argv[0]);
+			if (!game.empty() && !game.starts_with('-'))
+			{
+				if (argc == 1)
+				{
+					return { std::string(game), std::nullopt };
+				}
+				if (argc == 3 && std::string_view(argv[1]) == "--profile")
+				{
+					const std::string_view value(argv[2]);
+					unsigned int id = 0;
+					const auto end = value.data() + value.size();
+					const auto [ptr, error] = std::from_chars(value.data(), end, id);
+					if (error == std::errc{} && ptr == end && id)
+					{
+						return { std::string(game), id };
+					}
+				}
+			}
+			throw std::runtime_error("Usage: --headless [<game> [--profile <positive numeric ID>]]");
+		}
 	}
 
-	int run(const std::string& game_id)
+	static int run_game(const arguments& args)
 	{
 		auto* l = launcher::get();
 		l->headless_ = true;
 
-		if (!config::load())
+		if (args.profile)
+		{
+			// Load the requested snapshot only. The GUI's active profile and live copy stay untouched.
+			config::info = profiles::load_for_launch(*args.profile);
+		}
+		else if (!config::load())
 		{
 			config::save();
 		}
 
-		attach_console();
+		if (config::info.show_debug_console && output && output != INVALID_HANDLE_VALUE)
+		{
+			FILE* f;
+			freopen_s(&f, "CONOUT$", "w", stdout);
+			freopen_s(&f, "CONOUT$", "w", stderr);
+		}
 		overlay::set_listener(print_status);
 
 		if (const auto* error = utils::plutonium::install_path_error())
@@ -119,25 +160,41 @@ namespace headless
 		}
 
 		// A batch file generated before a folder change must not launch from the previous install.
-		wchar_t* folder = nullptr;
-		const auto read_error = _wdupenv_s(&folder, nullptr, L"CPL_SHORTCUT_INSTALL_FOLDER");
-		const std::unique_ptr<wchar_t, decltype(&std::free)> shortcut_folder(folder, std::free);
-		if (read_error || (shortcut_folder
-			&& !utils::plutonium::same_install_path(shortcut_folder.get(), utils::plutonium::get_install_path())))
+		if (!args.profile)
 		{
-			message("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
-			Sleep(5000);
-			return 1;
+			wchar_t* folder = nullptr;
+			const auto read_error = _wdupenv_s(&folder, nullptr, L"CPL_SHORTCUT_INSTALL_FOLDER");
+			const std::unique_ptr<wchar_t, decltype(&std::free)> shortcut_folder(folder, std::free);
+			if (read_error || (shortcut_folder
+				&& !utils::plutonium::same_install_path(shortcut_folder.get(), utils::plutonium::get_install_path())))
+			{
+				throw std::runtime_error("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
+			}
 		}
 
 		// a self update replaced this exe, so the link has to follow the new file
 		steam_shortcuts::refresh_launcher_link();
 
-		auto* const game = find_game(game_id);
-		if (!game_id.empty() && !game)
+		auto* const game = find_game(args.game);
+		if (!args.game.empty() && !game)
 		{
-			message(std::format("Unknown game \"{}\".", game_id));
+			message(std::format("Unknown game \"{}\".", args.game));
 			return 1;
+		}
+
+		if (args.profile)
+		{
+			auto& settings = config::get_game_settings(game->id);
+			if (settings.install_path.empty())
+			{
+				const auto detected = bootstrapper::find_game_folder(*game).generic_u8string();
+				if (detected.empty())
+				{
+					throw std::runtime_error(std::format("Set the {} game folder in profile {}.", game->name, *args.profile));
+				}
+				settings.install_path = profiles::save_detected_game_folder(*args.profile, game->id,
+					{ detected.begin(), detected.end() });
+			}
 		}
 
 		const overlay::progress progress(overlay::task_slot::foreground);
@@ -200,8 +257,27 @@ namespace headless
 				message(warning);
 			}
 			message(std::format("Starting {}...", game->name));
+			if (args.profile)
+			{
+				return bootstrapper::run_shortcut(*game, config::get_game_settings(game->id));
+			}
 		}
 
 		return 0;
+	}
+
+	int run(const int argc, char* const argv[])
+	{
+		attach_console();
+		try
+		{
+			return run_game(parse_arguments(argc, argv));
+		}
+		catch (const std::exception& e)
+		{
+			message(e.what());
+			Sleep(5000);
+			return 1;
+		}
 	}
 }

@@ -1,9 +1,12 @@
 #include <std_include.hpp>
 
 #include "steam_shortcuts.hpp"
+#include "profiles.hpp"
 #include <utils/finally.hpp>
 #include <utils/plutonium.hpp>
 #include <utils/steam_shortcut_store.hpp>
+
+#include <charconv>
 
 namespace steam_shortcuts
 {
@@ -20,65 +23,6 @@ namespace steam_shortcuts
 			const auto executable = root / "steam.exe";
 			return reinterpret_cast<INT_PTR>(ShellExecuteW(owner, L"open", executable.c_str(),
 				args, root.c_str(), SW_SHOWNORMAL)) > 32;
-		}
-
-		std::string quote_argument(const std::string& value)
-		{
-			std::string result = "\"";
-			size_t backslashes = 0;
-			for (const auto ch : value)
-			{
-				if (ch == '\\')
-				{
-					++backslashes;
-					continue;
-				}
-				result.append(ch == '"' ? 2 * backslashes + 1 : backslashes, '\\');
-				backslashes = 0;
-				result += ch;
-			}
-			result.append(2 * backslashes, '\\');
-			return result + '"';
-		}
-
-		std::string batch_path(const std::string& path)
-		{
-			if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0))
-			{
-				return path;
-			}
-			// Windows library discovery can store paths in the system code page.
-			const auto utf8 = std::filesystem::path(path).u8string();
-			return { utf8.begin(), utf8.end() };
-		}
-
-		std::string escape_cmd(const std::string& args)
-		{
-			std::string escaped;
-			bool quoted = false;
-			for (const auto ch : args)
-			{
-				switch (ch)
-				{
-				case '"':
-					quoted = !quoted;
-					break;
-				case '%':
-					escaped += '%';
-					break;
-				case '&': case '|': case '<': case '>': case '(': case ')': case '^':
-					if (!quoted)
-					{
-						escaped += '^';
-					}
-					break;
-				case '\r': case '\n': case '\0':
-					escaped += ' ';
-					continue;
-				}
-				escaped += ch;
-			}
-			return escaped;
 		}
 
 		// The batch files fall back to this when the launcher is no longer where it was, so moving it doesn't
@@ -149,20 +93,15 @@ namespace steam_shortcuts
 				"if ($link.Path -like '*.exe' -and (Test-Path -LiteralPath $link.Path -PathType Leaf)) { $link.Path } }\"";
 		}
 
-		void write_batch(const std::filesystem::path& path, const launcher::game& game,
-			const config::game_settings& settings)
+		void write_batch(const std::filesystem::path& path, const std::string& game_id,
+			const unsigned int profile_id)
 		{
 			std::string script = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n"
 				"chcp 65001 >nul\r\ncd /d \"%~dp0\" || exit /b 1\r\n";
-			// Update everything before the game starts. It goes first since it can rename the bootstrapper.
 			const auto launcher = utils::nt::library{}.get_path().u8string();
 			const auto link = utils::string::convert(launcher_link());
-			const auto install_folder = utils::plutonium::get_install_path().u8string();
-			script += "rem Check for launcher, Plutonium and tool updates before starting the game.\r\n";
-			script += escape_cmd(std::format("set \"launcher={}\"", std::string{ launcher.begin(), launcher.end() }))
-				+ "\r\n";
-			script += escape_cmd(std::format("set \"CPL_SHORTCUT_INSTALL_FOLDER={}\"",
-				std::string{ install_folder.begin(), install_folder.end() })) + "\r\n";
+			script += "set \"launcher=" + utils::string::replace({ launcher.begin(), launcher.end() }, "%", "%%")
+				+ "\"\r\n";
 			if (utils::steam::under_wine())
 			{
 				script += std::format("rem If the launcher was moved since it last ran, use {}, a hard link to it.\r\n"
@@ -175,103 +114,105 @@ namespace steam_shortcuts
 				script += "if not exist \"%launcher%\" for /f \"delims=\" %%p in ('" + find_launcher_command()
 					+ " 2^>nul') do set \"launcher=%%p\"\r\n";
 			}
-			if (!config::info.plutonium_install_path.empty())
-			{
-				script += "if not exist \"%launcher%\" (echo Open the launcher to refresh this shortcut. & exit /b 1)\r\n";
-			}
-			script += std::format("if exist \"%launcher%\" (\"%launcher%\" --headless {} || exit /b 1)\r\n", game.id);
-			script += "pushd \"%CPL_SHORTCUT_INSTALL_FOLDER%\" || exit /b 1\r\n";
-			const std::string standard = "\"bin\\plutonium-bootstrapper-win32.exe\"";
-			const auto target = settings.compatibility_mode
-				? std::format("\"bin\\{}\"", game.vanilla_binary_name) : standard;
+			script += "if not exist \"%launcher%\" (echo Open the launcher to refresh this shortcut. & exit /b 1)\r\n";
+			script += std::format("\"%launcher%\" --headless {} --profile {}\r\nexit /b %errorlevel%\r\n",
+				game_id, profile_id);
 
-			if (settings.compatibility_mode)
+			if (utils::io::read_file(path.wstring()) != script && !utils::io::write_file_atomically(path, script))
 			{
-				script += std::format("if exist {} move /y {} {} >nul || exit /b 1\r\n",
-					standard, standard, target);
-			}
-			// The launcher can leave the bootstrapper under another game's compatibility name.
-			for (const auto* supported : launcher::get()->get_supported_games())
-			{
-				const auto renamed = std::format("\"bin\\{}\"", supported->vanilla_binary_name);
-				if (renamed != target)
-				{
-					script += std::format("if not exist {} if exist {} move /y {} {} >nul\r\n",
-						target, renamed, renamed, target);
-				}
-			}
-			const auto args = std::format(
-				"{} {} -lan +name {} +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
-				game.binary_name, quote_argument(batch_path(settings.install_path)),
-				quote_argument(config::info.username), settings.additional_args);
-			script += target + " " + escape_cmd(args) + "\r\n";
-			script += "set \"result=%errorlevel%\"\r\npopd\r\nexit /b %result%\r\n";
-
-			if (utils::io::read_file(path.wstring()) == script)
-			{
-				return;
-			}
-			std::filesystem::create_directories(path.parent_path());
-			auto temp = path;
-			temp += std::format(".{}.tmp", GetCurrentProcessId());
-			std::ofstream file(temp, std::ios::binary | std::ios::trunc);
-			file.write(script.data(), static_cast<std::streamsize>(script.size()));
-			file.close();
-			if (!file.good() || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
-			{
-				std::error_code error;
-				std::filesystem::remove(temp, error);
 				throw std::runtime_error("Could not write the shortcut's batch file.");
 			}
 		}
 
-		void sync_games()
+		constexpr std::string_view batch_prefix = "pluto-oldstable-";
+
+		std::string batch_name(const unsigned int id, const unsigned int legacy_id, const std::string& game)
+		{
+			return id == legacy_id ? std::format("{}{}.bat", batch_prefix, game)
+				: std::format("{}{}-{}.bat", batch_prefix, id, game);
+		}
+
+		bool is_managed_batch(std::string_view batch, const std::vector<launcher::game*>& games)
+		{
+			if (!batch.starts_with(batch_prefix) || !batch.ends_with(".bat"))
+			{
+				return false;
+			}
+			batch.remove_prefix(batch_prefix.size());
+			batch.remove_suffix(4);
+			if (const auto dash = batch.find('-'); dash != std::string_view::npos)
+			{
+				unsigned int id = 0;
+				const auto end = batch.data() + dash;
+				const auto [ptr, error] = std::from_chars(batch.data(), end, id);
+				if (error != std::errc{} || ptr != end || !id || batch.front() == '0')
+				{
+					return false;
+				}
+				batch.remove_prefix(dash + 1);
+			}
+			return std::ranges::any_of(games, [&](const auto* game) { return game->id == batch; });
+		}
+
+		std::string shortcut_name(const std::string& game, std::string profile)
+		{
+			// Binary VDF stores UTF-8 strings directly. Keep punctuation and remove control bytes.
+			std::erase_if(profile, [](const unsigned char ch) { return ch < 32 || ch == 127; });
+			utils::string::trim(profile);
+			auto name = "Plutonium Oldstable " + utils::string::to_upper(game);
+			if (!profile.empty() && _stricmp(profile.c_str(), "Default") != 0)
+			{
+				name += " (" + profile + ")";
+			}
+			return name;
+		}
+
+		void sync_games(const profiles::index& state, const std::vector<config::user_config>& settings)
 		{
 			const auto launcher_data = utils::plutonium::get_launcher_data_path();
-			const auto& games = config::info.games;
+			const auto games = launcher::get()->get_supported_games();
 			std::vector<utils::steam::shortcut> shortcuts;
-			std::vector<std::filesystem::path> disabled_batches;
-			bool missing_folder = false;
-			for (const auto* game : launcher::get()->get_supported_games())
+			for (size_t i = 0; i < state.entries.size(); ++i)
 			{
-				const auto batch = std::format("pluto-oldstable-{}.bat", game->id);
-				const auto path = launcher_data / batch;
-				const auto settings = std::ranges::find(games, game->id, &config::game_settings::id);
-				const auto requested = settings != games.end() && settings->steam_shortcut;
-				const auto enabled = requested && !settings->install_path.empty();
-				missing_folder |= requested && !enabled;
-				shortcuts.push_back({ batch, "Plutonium Oldstable " + utils::string::to_upper(game->id),
-					enabled });
-				if (enabled)
+				const auto& profile = state.entries[i];
+				const auto& configured_games = settings[i].games;
+				for (const auto* game : games)
 				{
-					write_batch(path, *game, *settings);
-				}
-				else if (std::filesystem::exists(path))
-				{
-					disabled_batches.push_back(path);
+					const auto configured = std::ranges::find(configured_games, game->id, &config::game_settings::id);
+					if (configured == configured_games.end() || !configured->steam_shortcut)
+					{
+						continue;
+					}
+					const auto batch = batch_name(profile.id, state.legacy_shortcuts_profile, game->id);
+					write_batch(launcher_data / batch, game->id, profile.id);
+					shortcuts.push_back({ batch, shortcut_name(game->id, profile.name) });
 				}
 			}
-			const auto any_enabled = std::ranges::any_of(shortcuts, &utils::steam::shortcut::enabled);
-			if (any_enabled)
+
+			if (!shortcuts.empty())
 			{
 				write_launcher_link(launcher_data / launcher_link());
 			}
-			if (!disabled_batches.empty() || any_enabled)
+			const auto managed = [&](const std::string_view batch) { return is_managed_batch(batch, games); };
+			utils::steam::sync_shortcuts(launcher_data, shortcuts, managed);
+
+			if (std::filesystem::is_directory(launcher_data))
 			{
-				utils::steam::sync_shortcuts(launcher_data, shortcuts);
-				for (const auto& path : disabled_batches)
+				for (const auto& file : std::filesystem::directory_iterator(launcher_data))
 				{
-					std::filesystem::remove(path);
+					const auto utf8 = file.path().filename().u8string();
+					const std::string batch(utf8.begin(), utf8.end());
+					if (managed(batch) && !file.is_directory()
+						&& std::ranges::find(shortcuts, batch, &utils::steam::shortcut::batch) == shortcuts.end())
+					{
+						std::filesystem::remove(file.path());
+					}
 				}
-				if (!any_enabled)
+				if (shortcuts.empty())
 				{
 					std::error_code error;
 					std::filesystem::remove(launcher_data / launcher_link(), error);
 				}
-			}
-			if (missing_folder)
-			{
-				sync_status = "Set a game folder for each enabled Steam shortcut.";
 			}
 		}
 	}
@@ -295,7 +236,7 @@ namespace steam_shortcuts
 		sync_status.clear();
 		try
 		{
-			sync_games();
+			profiles::read_shortcut_settings(sync_games);
 		}
 		catch (const utils::steam::client_running& error)
 		{

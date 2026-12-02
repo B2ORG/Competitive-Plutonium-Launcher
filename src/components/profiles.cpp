@@ -15,6 +15,7 @@ namespace profiles
 	{
 		unsigned int loaded_profile = 0;
 		bool can_save_snapshot = false;
+		std::unordered_set<std::string> loaded_game_folders;
 
 		void log(const std::string& message)
 		{
@@ -111,6 +112,7 @@ namespace profiles
 		{
 			index state;
 			if (!read_json(state_path(), state) || !state.active
+				|| !state.legacy_shortcuts_profile || state.legacy_shortcuts_profile >= state.next_id
 				|| std::ranges::find(state.entries, state.active, &entry::id) == state.entries.end())
 			{
 				throw std::runtime_error("The profile index could not be read.");
@@ -154,6 +156,49 @@ namespace profiles
 			{
 				throw std::runtime_error("Could not save the profile settings.");
 			}
+		}
+
+		void remember_game_folders()
+		{
+			loaded_game_folders.clear();
+			for (const auto& game : config::info.games)
+			{
+				if (!game.install_path.empty())
+				{
+					loaded_game_folders.insert(game.id);
+				}
+			}
+		}
+
+		config::user_config write_active_snapshot(const unsigned int id)
+		{
+			auto settings = config::info;
+			config::user_config on_disk;
+			if (read_json(snapshot_path(id), on_disk))
+			{
+				// A headless shortcut can fill an empty folder while the GUI is open.
+				for (const auto& game : on_disk.games)
+				{
+					if (game.install_path.empty() || loaded_game_folders.contains(game.id))
+					{
+						continue;
+					}
+					const auto live = std::ranges::find(config::info.games, game.id, &config::game_settings::id);
+					if (live == config::info.games.end())
+					{
+						// Keep settings dialog pointers valid while it is open.
+						settings.games.push_back(game);
+					}
+					else if (live->install_path.empty())
+					{
+						live->install_path = game.install_path;
+						std::ranges::find(settings.games, game.id, &config::game_settings::id)->install_path = game.install_path;
+					}
+				}
+			}
+			write_snapshot(id, settings);
+			remember_game_folders();
+			return settings;
 		}
 
 		unsigned int add_profile(index& state, std::string name)
@@ -218,9 +263,19 @@ namespace profiles
 			const auto item = std::ranges::find(state.entries, id, &entry::id);
 			if (item == state.entries.end())
 			{
-				throw std::runtime_error("That profile no longer exists.");
+				throw std::runtime_error(std::format("Profile {} no longer exists.", id));
 			}
 			return item;
+		}
+
+		config::user_config read_profile(const unsigned int id)
+		{
+			config::user_config settings;
+			if (!read_json(snapshot_path(id), settings))
+			{
+				throw std::runtime_error(std::format("Settings for profile {} are missing or unreadable.", id));
+			}
+			return settings;
 		}
 
 		void check_active(const index& state)
@@ -241,10 +296,12 @@ namespace profiles
 			{
 				index state;
 				state.active = add_profile(state, "Default");
+				state.legacy_shortcuts_profile = state.active;
 				state.migrated_pluto_files = config::info.migrated_pluto_files;
 				write_index(state);
 				loaded_profile = state.active;
 				can_save_snapshot = true;
+				remember_game_folders();
 				return false;
 			}
 
@@ -256,6 +313,7 @@ namespace profiles
 			if (!read_json(snapshot_path(state.active), settings))
 			{
 				config::info.migrated_pluto_files = migrated;
+				remember_game_folders();
 				log("The active profile could not be read. Keeping the live settings.");
 				return false;
 			}
@@ -265,6 +323,7 @@ namespace profiles
 				|| JS::serializeStruct(config::info) != JS::serializeStruct(settings);
 			config::info = std::move(settings);
 			can_save_snapshot = true;
+			remember_game_folders();
 			if (refresh_live && !config::save_live())
 			{
 				log("Could not refresh launcher-config.json from the active profile.");
@@ -297,8 +356,8 @@ namespace profiles
 					state.migrated_pluto_files = true;
 					write_index(state);
 				}
-				write_snapshot(state.active, config::info);
-				if (!config::save_live())
+				const auto settings = write_active_snapshot(state.active);
+				if (!config::save_live(settings))
 				{
 					throw std::runtime_error("Could not save launcher-config.json.");
 				}
@@ -325,41 +384,96 @@ namespace profiles
 		return state;
 	}
 
-	unsigned int create(std::string name)
+	void read_shortcut_settings(const std::function<void(const index&,
+		const std::vector<config::user_config>&)>& sync)
+	{
+		const auto lock = lock_store();
+		const auto state = read_index();
+		std::vector<config::user_config> settings;
+		for (const auto& item : state.entries)
+		{
+			settings.push_back(read_profile(item.id));
+		}
+		// Hold the store lock until the batch and VDF changes are published.
+		sync(state, settings);
+	}
+
+	config::user_config load_for_launch(const unsigned int id)
 	{
 		const auto lock = lock_store();
 		auto state = read_index();
-		check_active(state);
-		const auto id = add_profile(state, validate_name(state, std::move(name)));
-		write_index(state);
+		find_entry(state, id);
+		return read_profile(id);
+	}
+
+	std::string save_detected_game_folder(const unsigned int id, const std::string& game_id, const std::string& folder)
+	{
+		const auto lock = lock_store();
+		auto state = read_index();
+		find_entry(state, id);
+		auto settings = read_profile(id);
+		const auto game = std::ranges::find(settings.games, game_id, &config::game_settings::id);
+		if (game == settings.games.end())
+		{
+			settings.games.push_back({ .id = game_id, .install_path = folder });
+		}
+		else if (!game->install_path.empty())
+		{
+			return game->install_path;
+		}
+		else
+		{
+			game->install_path = folder;
+		}
+		write_snapshot(id, settings);
+		return folder;
+	}
+
+	unsigned int create(std::string name)
+	{
+		unsigned int id;
+		{
+			const auto lock = lock_store();
+			auto state = read_index();
+			check_active(state);
+			id = add_profile(state, validate_name(state, std::move(name)));
+			write_index(state);
+		}
+		steam_shortcuts::sync();
 		return id;
 	}
 
 	void rename(const unsigned int id, std::string name)
 	{
-		const auto lock = lock_store();
-		auto state = read_index();
-		check_active(state);
-		find_entry(state, id)->name = validate_name(state, std::move(name), id);
-		write_index(state);
+		{
+			const auto lock = lock_store();
+			auto state = read_index();
+			check_active(state);
+			find_entry(state, id)->name = validate_name(state, std::move(name), id);
+			write_index(state);
+		}
+		steam_shortcuts::sync();
 	}
 
 	void remove(const unsigned int id)
 	{
-		const auto lock = lock_store();
-		auto state = read_index();
-		check_active(state);
-		if (id == state.active || state.entries.size() == 1)
 		{
-			throw std::runtime_error("The active or last profile cannot be deleted.");
-		}
+			const auto lock = lock_store();
+			auto state = read_index();
+			check_active(state);
+			if (id == state.active || state.entries.size() == 1)
+			{
+				throw std::runtime_error("The active or last profile cannot be deleted.");
+			}
 
-		state.entries.erase(find_entry(state, id));
-		write_index(state);
-		if (!utils::io::remove_file(snapshot_path(id)))
-		{
-			log("Could not remove the deleted profile's settings file.");
+			state.entries.erase(find_entry(state, id));
+			write_index(state);
+			if (!utils::io::remove_file(snapshot_path(id)))
+			{
+				log("Could not remove the deleted profile's settings file.");
+			}
 		}
+		steam_shortcuts::sync();
 	}
 
 	bool switching_blocked()
@@ -393,7 +507,7 @@ namespace profiles
 
 			if (can_save_snapshot)
 			{
-				write_snapshot(state.active, config::info);
+				write_active_snapshot(state.active);
 			}
 
 			state.active = id;
@@ -403,6 +517,7 @@ namespace profiles
 			config::info = std::move(settings);
 			loaded_profile = id;
 			can_save_snapshot = true;
+			remember_game_folders();
 
 			// The snapshot and index are already committed. Publish the live copy under the same lock.
 			try

@@ -576,7 +576,9 @@ namespace dxvk
 			}
 
 			std::filesystem::path directory;
-			const std::filesystem::path configured(settings.install_path);
+			const auto& path = settings.install_path;
+			const auto valid_utf8 = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1, nullptr, 0);
+			const auto configured = valid_utf8 ? path_from_utf8(path) : std::filesystem::path(path);
 			std::error_code error;
 			if (configured.is_absolute() && std::filesystem::is_directory(configured, error))
 			{

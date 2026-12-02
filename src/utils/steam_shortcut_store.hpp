@@ -16,7 +16,6 @@ namespace utils::steam
 	struct shortcut
 	{
 		std::string batch, name;
-		bool enabled;
 
 		std::string cmd_options() const
 		{
@@ -24,5 +23,6 @@ namespace utils::steam
 		}
 	};
 
-	void sync_shortcuts(const std::filesystem::path& directory, const std::vector<shortcut>& shortcuts);
+	void sync_shortcuts(const std::filesystem::path& directory, const std::vector<shortcut>& shortcuts,
+		const std::function<bool(std::string_view)>& is_managed_batch);
 }

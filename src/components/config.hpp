@@ -35,6 +35,6 @@ namespace config
 	// saves the active profile and launcher-config.json
 	bool save();
 	// launcher-config.json only
-	bool save_live();
+	bool save_live(const user_config& settings = info);
 	bool load();
 }
