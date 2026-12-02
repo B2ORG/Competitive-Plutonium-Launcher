@@ -553,6 +553,11 @@ namespace dxvk
 			}
 		}
 
+		std::filesystem::path get_state_path(const std::string& game_id)
+		{
+			return utils::plutonium::get_appdata_path() / std::format("launcher-dxvk-{}.json", game_id);
+		}
+
 		void sync_game(const config::game_settings& settings, const overlay::progress& progress)
 		{
 			const auto major = branch_major(settings.dxvk_branch);
@@ -563,8 +568,7 @@ namespace dxvk
 					settings.dxvk_branch.c_str(), settings.id.c_str());
 			}
 
-			const auto state_path = utils::plutonium::get_appdata_path()
-				/ std::format("launcher-dxvk-{}.json", settings.id);
+			const auto state_path = get_state_path(settings.id);
 			auto state = read_state(state_path);
 			if (!enabled && state.files.empty())
 			{
@@ -697,7 +701,7 @@ namespace dxvk
 			const auto status = WaitForSingleObject(mutex.get(), 0);
 			if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED)
 			{
-				throw std::runtime_error("DXVK sync is busy. Try again on the next launch.");
+				throw std::runtime_error("Another DXVK update is already running.");
 			}
 			const auto unlock = utils::finally([&] { ReleaseMutex(mutex.get()); });
 			sync_game(settings, progress);
@@ -711,5 +715,117 @@ namespace dxvk
 			}
 		}
 		return {};
+	}
+	namespace
+	{
+		struct synced_settings
+		{
+			std::string install_path, branch;
+
+			bool operator==(const synced_settings&) const = default;
+		};
+
+		// UI thread only.
+		std::unordered_map<std::string, synced_settings> last_settings;
+		std::vector<std::string> queued;
+		bool queued_visible = false;
+
+		synced_settings snapshot(const config::game_settings& settings)
+		{
+			return { settings.install_path, settings.dxvk_branch };
+		}
+
+		bool needs_sync(const config::game_settings& settings)
+		{
+			if (utils::steam::under_wine())
+			{
+				return false;
+			}
+
+			std::error_code ec;
+			return !settings.dxvk_branch.empty() || std::filesystem::exists(get_state_path(settings.id), ec);
+		}
+
+		void enqueue(const std::string& game_id, const bool visible)
+		{
+			if (std::ranges::find(queued, game_id) == queued.end())
+			{
+				queued.push_back(game_id);
+			}
+
+			queued_visible = queued_visible || visible;
+		}
+	}
+
+	void queue_startup()
+	{
+		for (const auto& settings : config::info.games)
+		{
+			last_settings[settings.id] = snapshot(settings);
+			if (needs_sync(settings))
+			{
+				enqueue(settings.id, false);
+			}
+		}
+	}
+
+	void on_settings_saved()
+	{
+		for (const auto& settings : config::info.games)
+		{
+			auto& last = last_settings[settings.id];
+			const auto current = snapshot(settings);
+			if (last == current)
+			{
+				continue;
+			}
+
+			last = current;
+			if (needs_sync(settings))
+			{
+				enqueue(settings.id, true);
+			}
+		}
+	}
+
+	void run_queued()
+	{
+		if (queued.empty() || overlay::busy(overlay::task_slot::foreground)
+			|| overlay::busy(overlay::task_slot::background))
+		{
+			return;
+		}
+
+		// copies, the UI can keep editing the config while this runs
+		std::vector<config::game_settings> games;
+		for (const auto& id : queued)
+		{
+			const auto it = std::ranges::find(config::info.games, id, &config::game_settings::id);
+			if (it != config::info.games.end())
+			{
+				games.push_back(*it);
+			}
+		}
+
+		const auto visible = queued_visible;
+		const auto online = launcher::get()->online_;
+		const auto started = overlay::run_task(visible ? "DXVK" : "Updating DXVK...",
+			[games, online](const overlay::progress& progress)
+		{
+			for (const auto& settings : games)
+			{
+				const auto warning = sync(settings, online, progress);
+				if (!warning.empty() && (!progress(warning, -1.0f) || !progress.wait(5.0f)))
+				{
+					return;
+				}
+			}
+		}, { .slot = visible ? overlay::task_slot::foreground : overlay::task_slot::background });
+
+		if (started)
+		{
+			queued.clear();
+			queued_visible = false;
+		}
 	}
 }

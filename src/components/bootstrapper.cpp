@@ -154,6 +154,7 @@ namespace bootstrapper
 
 		// attempt to get steam folder
 		auto& game_settings = config::get_game_settings(game->id);
+		const auto had_game_folder = !game_settings.install_path.empty();
 
 		if (game_settings.install_path.empty())
 		{
@@ -189,6 +190,10 @@ namespace bootstrapper
 		const auto auto_patch_updates = config::info.auto_patch_updates;
 		const auto settings = config::get_game_settings(game->id);
 
+		// DXVK is applied when settings change and on launcher start. The only gap is
+		// a game folder that was detected just now, so install it before this launch.
+		const auto sync_dxvk = !had_game_folder && !settings.install_path.empty() && !settings.dxvk_branch.empty();
+
 		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
 		{
 			try
@@ -209,7 +214,7 @@ namespace bootstrapper
 					printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
 				}
 
-				const auto dxvk_warning = dxvk::sync(settings, online, progress);
+				const auto dxvk_warning = sync_dxvk ? dxvk::sync(settings, online, progress) : std::string{};
 				if (!dxvk_warning.empty() && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
 				{
 					return;

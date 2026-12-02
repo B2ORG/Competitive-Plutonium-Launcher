@@ -86,6 +86,7 @@ namespace settings
 
 			config::save();
 			steam_shortcuts::sync();
+			dxvk::on_settings_saved();
 			change_made = false;
 		}
 
