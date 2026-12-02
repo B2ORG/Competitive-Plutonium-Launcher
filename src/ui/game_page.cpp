@@ -10,6 +10,7 @@
 #include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
+#include <utils/plutonium.hpp>
 
 namespace game_page
 {
@@ -97,9 +98,10 @@ namespace game_page
 
 		void draw_play_button(float buttons_y)
 		{
-			const bool disabled = updater::pluto::updating() || overlay::busy();
+			const auto* path_error = utils::plutonium::install_path_error();
+			const bool disabled = path_error || updater::pluto::updating() || overlay::busy();
 			const bool failed = updater::pluto::failed();
-			const bool retry_only = failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
+			const bool retry_only = !path_error && failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
 			const auto text = retry_only ? "RETRY UPDATE" : "PLAY";
 			const auto font_size = retry_only ? 18.0f : 25.0f;
 
@@ -129,16 +131,15 @@ namespace game_page
 				}
 			}
 
-			if (failed)
+			if (path_error || failed)
 			{
 				const auto status_y = buttons_y + button_height + 8.0f;
-				const auto status = updater::pluto::needs_recovery()
-					? "Plutonium recovery incomplete"
-					: "Plutonium update failed";
+				const auto status = path_error ? path_error : updater::pluto::needs_recovery()
+					? "Plutonium recovery incomplete" : "Plutonium update failed";
 				draw::text(fonts::font_type::regular, 16.0f, { x_pos, status_y },
 					IM_COL32(255, 190, 90, 255), status);
 
-				if (!retry_only)
+				if (!path_error && !retry_only)
 				{
 					const auto width = draw::text_size(fonts::font_type::regular, 16.0f, status).x;
 					ImGui::SetCursorScreenPos({ x_pos + width + 10.0f, status_y });

@@ -176,8 +176,7 @@ namespace launcher
 		// TODO: remove this after a bit of time
 		if (!config::info.migrated_pluto_files)
 		{
-			migrator::run();
-			config::info.migrated_pluto_files = true;
+			config::info.migrated_pluto_files = migrator::run();
 		}
 
 		// setup the window

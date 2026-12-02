@@ -56,10 +56,14 @@ namespace migrator
 		}
 	}
 
-	void run()
+	bool run()
 	{
-		const auto new_appdata = utils::plutonium::get_appdata_path();
-		const auto old_appdata = utils::plutonium::get_appdata_path(true);
+		if (utils::plutonium::install_path_error())
+		{
+			return false;
+		}
+		const auto new_appdata = utils::plutonium::get_install_path();
+		const auto old_appdata = utils::plutonium::get_regular_install_path();
 
 		auto relative_paths = paths; // intentional copy
 
@@ -74,5 +78,6 @@ namespace migrator
 				printf("Could not copy \"%s\": %s\n", relative.generic_string().c_str(), e.what());
 			}
 		}
+		return true;
 	}
 }
