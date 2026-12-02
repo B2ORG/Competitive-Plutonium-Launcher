@@ -643,6 +643,11 @@ namespace settings
 		show_page(std::move(next_page), "Applies to all games", IM_COL32_WHITE);
 	}
 
+	bool is_open()
+	{
+		return open;
+	}
+
 	void close_settings()
 	{
 		if (open)
