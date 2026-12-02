@@ -9,6 +9,7 @@
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
+#include <utils/steam_shortcut_store.hpp>
 #include <utils/imgui/draw.hpp>
 
 namespace settings
@@ -110,6 +111,11 @@ namespace settings
 			auto* debug_console = new toggle_setting("Debug Console",
 				"Next time you start the launcher, it will open the debug console", &config::info.show_debug_console);
 
+			const auto wine = utils::steam::under_wine();
+			auto* legacy_dxvk = new toggle_setting("Use DXVK 1.10.3",
+				wine ? "Unavailable under Wine or Proton" : "For GPUs without Vulkan 1.3 support",
+				wine ? nullptr : &config::info.use_legacy_dxvk);
+
 			auto* appdata = new button_setting("Plutonium Install Folder",
 				"Where your Plutonium client's files live at", "OPEN", open_appdata_folder);
 
@@ -121,7 +127,7 @@ namespace settings
 			});
 
 			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
-				appdata, manual_migrate, debug_console } };
+				appdata, manual_migrate, debug_console, legacy_dxvk } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
@@ -141,7 +147,12 @@ namespace settings
 			auto* steam_shortcut = new toggle_setting("Steam shortcut",
 				"Add this game to your Steam library", &info.steam_shortcut);
 
-			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut } };
+			const auto wine = utils::steam::under_wine();
+			auto* dxvk = new toggle_setting("DXVK (Vulkan)",
+				wine ? "Wine or Proton manages DXVK in its prefix" : "Install DXVK's d3d9.dll into the game folder",
+				wine ? nullptr : &info.install_dxvk);
+
+			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut, dxvk } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)
@@ -346,12 +357,15 @@ namespace settings
 
 		draw::button toggle_button("##toggle", { toggle_width, toggle_height });
 
+		const auto enabled = this->var_ != nullptr;
+		ImGui::BeginDisabled(!enabled);
 		const auto item = toggle_button.place({
 			pos.x + control_width - toggle_width,
 			pos.y + (control_height - toggle_height) * 0.5f
 		});
+		ImGui::EndDisabled();
 
-		if (item.clicked)
+		if (enabled && item.clicked)
 		{
 			*this->var_ = !*this->var_;
 			change_made = true;
@@ -360,20 +374,21 @@ namespace settings
 		const auto inset = 3.0f;
 		const auto knob = toggle_height - inset * 2.0f;
 
-		const auto background = *this->var_
+		const auto on = enabled && *this->var_;
+		const auto background = on
 			? IM_COL32(59, 130, 246, 255)
 			: IM_COL32(55, 65, 81, 255);
 
 		draw::rect_filled(item.min, item.max, background, toggle_height * 0.5f);
 
-		const auto knob_x = *this->var_
+		const auto knob_x = on
 			? item.max.x - inset - knob
 			: item.min.x + inset;
 
 		draw::rect_filled(
 			{ knob_x, item.min.y + inset },
 			{ knob_x + knob, item.min.y + inset + knob },
-			IM_COL32_WHITE,
+			enabled ? IM_COL32_WHITE : IM_COL32(150, 150, 150, 255),
 			knob * 0.5f);
 	}
 

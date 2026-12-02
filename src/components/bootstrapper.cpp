@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "bootstrapper.hpp"
+#include "dxvk.hpp"
 #include "updater.hpp"
 #include "tools.hpp"
 #include "window.hpp"
@@ -186,6 +187,7 @@ namespace bootstrapper
 		const auto game_id = game->id;
 		const auto online = launcher::get()->online_;
 		const auto auto_patch_updates = config::info.auto_patch_updates;
+		const auto legacy_dxvk = config::info.use_legacy_dxvk;
 		const auto settings = config::get_game_settings(game->id);
 
 		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
@@ -206,6 +208,12 @@ namespace bootstrapper
 				else
 				{
 					printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
+				}
+
+				const auto dxvk_warning = dxvk::sync(settings, legacy_dxvk, online, progress);
+				if (!dxvk_warning.empty() && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
+				{
+					return;
 				}
 
 				if (!progress(std::format("Starting {}...", name), -1.0f))

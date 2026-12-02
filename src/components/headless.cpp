@@ -2,6 +2,7 @@
 
 #include "headless.hpp"
 #include "bootstrapper.hpp"
+#include "dxvk.hpp"
 #include "steam_shortcuts.hpp"
 #include "tools.hpp"
 #include "updater.hpp"
@@ -162,6 +163,12 @@ namespace headless
 
 		if (game)
 		{
+			const auto warning = dxvk::sync(config::get_game_settings(game->id),
+				config::info.use_legacy_dxvk, l->online_, progress);
+			if (!warning.empty())
+			{
+				message(warning);
+			}
 			message(std::format("Starting {}...", game->name));
 		}
 
