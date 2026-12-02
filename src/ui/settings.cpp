@@ -357,9 +357,16 @@ namespace settings
 			const auto center_y = popup_min.y + popup_header_height * 0.5f;
 			const auto close_x = popup_min.x + popup_width - 20.0f - close_size;
 
-			draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y - 10.0f, page_title_color, page.title);
-			draw::text_centered_y(fonts::font_type::regular, 15.0f, header_x, center_y + 14.0f,
-				IM_COL32(150, 150, 150, 255), page_subtitle);
+			if (page_subtitle.empty())
+			{
+				draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y, page_title_color, page.title);
+			}
+			else
+			{
+				draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y - 10.0f, page_title_color, page.title);
+				draw::text_centered_y(fonts::font_type::regular, 15.0f, header_x, center_y + 14.0f,
+					IM_COL32(150, 150, 150, 255), page_subtitle);
+			}
 
 			draw::rect_filled({ popup_min.x + popup_padding, popup_min.y + popup_header_height - 1.0f },
 				{ popup_min.x + popup_width - popup_padding, popup_min.y + popup_header_height }, IM_COL32(255, 255, 255, 25));
@@ -639,7 +646,8 @@ namespace settings
 		save_config();
 		auto next_page = get_game_page(game);
 		next_page.title = std::format("{} SETTINGS", utils::string::to_upper(game.name));
-		show_page(std::move(next_page), std::format("Only applies to {}", game.name), game.color);
+		// the title already names the game
+		show_page(std::move(next_page), {}, game.color);
 	}
 
 	void draw()
