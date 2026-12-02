@@ -10,6 +10,8 @@
 #include <utils/plutonium.hpp>
 #include <version.hpp>
 
+#include <charconv>
+
 #define PLUTO_UPDATER_URL "https://cdn.plutoniummod.com/updater/oldstable/info.json"
 #define B2_UPDATER_URL "https://b2.wtf/api/pluto-oldstable/launcher/" GIT_REVISION_STR
 
@@ -86,6 +88,31 @@ namespace updater
 		{
 			std::atomic<bool> update_failed{ false };
 			std::atomic<bool> recovery_required{ false };
+			std::atomic<unsigned int> installed_revision{ 0 };
+
+			// remembered next to the install so it still shows when offline
+			std::filesystem::path revision_path(const std::filesystem::path& base_path)
+			{
+				return base_path / ".launcher-pluto-revision";
+			}
+
+			void load_revision(const std::filesystem::path& base_path)
+			{
+				unsigned int value = 0;
+				std::string data;
+				if (utils::io::read_file(revision_path(base_path).wstring(), &data))
+				{
+					std::from_chars(data.data(), data.data() + data.size(), value);
+				}
+
+				installed_revision = value;
+			}
+
+			void save_revision(const std::filesystem::path& base_path, const unsigned int value)
+			{
+				installed_revision = value;
+				utils::io::write_file(revision_path(base_path).wstring(), std::to_string(value));
+			}
 
 			bool valid_update_path(const std::string& name)
 			{
@@ -446,11 +473,18 @@ namespace updater
 			if (outdated.empty())
 			{
 				printf("No Plutonium updates found\n");
+				save_revision(base_path, remote_info.revision);
 			}
 			else if (install(base_path, transaction, outdated, progress))
 			{
 				printf("Plutonium update finished\n");
+				save_revision(base_path, remote_info.revision);
 			}
+		}
+
+		unsigned int revision()
+		{
+			return installed_revision;
 		}
 
 		bool updating()
@@ -509,6 +543,7 @@ namespace updater
 						}
 
 						const auto close_lock = utils::finally([lock] { CloseHandle(lock); });
+						load_revision(base);
 						progress("Checking for an interrupted Plutonium update...", -1.0f);
 						recover_install(base, transaction);
 
