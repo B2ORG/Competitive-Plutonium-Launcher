@@ -1,0 +1,715 @@
+#include <std_include.hpp>
+
+#include "dxvk.hpp"
+
+#include "ui/overlay.hpp"
+#include <utils/finally.hpp>
+#include <utils/http.hpp>
+#include <utils/plutonium.hpp>
+#include <utils/steam_shortcut_store.hpp>
+
+#include <bcrypt.h>
+#include <wincrypt.h>
+#include <charconv>
+
+namespace dxvk
+{
+	namespace
+	{
+		constexpr std::string_view release_api = "https://api.github.com/repos/doitsujin/dxvk/releases?per_page=100";
+		constexpr auto dll_name = L"d3d9.dll";
+		constexpr size_t max_download = 64 * 1024 * 1024;
+		constexpr size_t max_archive = 160 * 1024 * 1024;
+		constexpr size_t max_dll = 32 * 1024 * 1024;
+		constexpr size_t tar_block = 512;
+
+		struct release
+		{
+			std::string tag, basename, url;
+		};
+
+		struct installed_dll
+		{
+			std::string folder, version, hash, file_id;
+
+			JS_OBJ(folder, version, hash, file_id);
+		};
+
+		struct game_state
+		{
+			std::vector<installed_dll> files;
+
+			JS_OBJ(files);
+		};
+
+		struct close_handle
+		{
+			void operator()(HANDLE handle) const { CloseHandle(handle); }
+		};
+
+		using file_handle = std::unique_ptr<void, close_handle>;
+
+		std::runtime_error file_error(const char* operation)
+		{
+			return std::runtime_error(std::format("{} (Windows error {})", operation, GetLastError()));
+		}
+
+		std::string fetch(const std::string& url, const std::string& label, const size_t limit,
+			const overlay::progress& progress)
+		{
+			const auto deadline = std::chrono::steady_clock::now() + 60s;
+			auto body = utils::http::http_get(url, [&](const size_t now, const size_t total)
+			{
+				return now <= limit && total <= limit && std::chrono::steady_clock::now() < deadline
+					&& progress(label, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
+			});
+			if (body.size() > limit)
+			{
+				throw std::runtime_error("DXVK download exceeds its size limit.");
+			}
+			return body;
+		}
+
+		// "3.x" -> '3'. Returns 0 for anything that isn't an offered branch.
+		char branch_major(const std::string& branch)
+		{
+			return std::ranges::find(branches, branch) != branches.end() ? branch.front() : '\0';
+		}
+
+		bool is_valid_tag(const std::string& tag)
+		{
+			return tag.size() >= 2 && tag.size() <= 64 && tag.front() == 'v'
+				&& tag[1] >= '0' && tag[1] <= '9'
+				&& tag.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_", 1)
+					== std::string::npos;
+		}
+
+		bool get_bool(const rapidjson::Value& obj, const char* name)
+		{
+			return obj.HasMember(name) && obj[name].IsBool() && obj[name].GetBool();
+		}
+
+		// Newest stable release whose tag is v<major>.*, e.g. v3.2 for "3.x" or v1.10.3 for "1.x".
+		release get_release(const char major, const overlay::progress& progress)
+		{
+			const auto body = fetch(std::string{ release_api },
+				"Checking DXVK releases...", 4 * 1024 * 1024, progress);
+			rapidjson::Document json;
+			if (json.Parse(body.data(), body.size()).HasParseError() || !json.IsArray())
+			{
+				throw std::runtime_error("Invalid DXVK release metadata.");
+			}
+
+			const std::string prefix{ 'v', major, '.' };
+			for (const auto& entry : json.GetArray())
+			{
+				if (!entry.IsObject() || !entry.HasMember("tag_name") || !entry["tag_name"].IsString()
+					|| !entry.HasMember("assets") || !entry["assets"].IsArray()
+					|| get_bool(entry, "draft") || get_bool(entry, "prerelease"))
+				{
+					continue;
+				}
+
+				const std::string tag(entry["tag_name"].GetString(), entry["tag_name"].GetStringLength());
+				if (!tag.starts_with(prefix) || !is_valid_tag(tag))
+				{
+					continue;
+				}
+
+				const auto basename = "dxvk-" + tag.substr(1);
+				const auto name = basename + ".tar.gz";
+				const auto url = std::format("https://github.com/doitsujin/dxvk/releases/download/{}/{}", tag, name);
+				for (const auto& asset : entry["assets"].GetArray())
+				{
+					if (asset.IsObject() && asset.HasMember("name") && asset["name"].IsString()
+						&& std::string_view(asset["name"].GetString(), asset["name"].GetStringLength()) == name
+						&& asset.HasMember("browser_download_url") && asset["browser_download_url"].IsString()
+						&& std::string_view(asset["browser_download_url"].GetString(),
+							asset["browser_download_url"].GetStringLength()) == url)
+					{
+						return { tag, basename, url };
+					}
+				}
+
+				throw std::runtime_error(std::format("DXVK {} has no matching archive.", tag));
+			}
+
+			throw std::runtime_error(std::format("No DXVK {}.x release was found.", major));
+		}
+
+		std::string unzip_gzip(std::string_view gzip, const overlay::progress& progress)
+		{
+			z_stream stream{};
+			if (inflateInit2(&stream, MAX_WBITS + 16) != Z_OK)
+			{
+				throw std::runtime_error("Could not initialize DXVK decompression.");
+			}
+			const auto end = utils::finally([&] { inflateEnd(&stream); });
+			stream.next_in = reinterpret_cast<const Bytef*>(gzip.data());
+			stream.avail_in = static_cast<uInt>(gzip.size());
+			std::array<char, 32 * 1024> buffer;
+			std::string tar;
+			for (;;)
+			{
+				stream.next_out = reinterpret_cast<Bytef*>(buffer.data());
+				stream.avail_out = static_cast<uInt>(buffer.size());
+				const auto result = inflate(&stream, Z_NO_FLUSH);
+				const auto count = buffer.size() - stream.avail_out;
+				if ((result != Z_OK && result != Z_STREAM_END) || count > max_archive - tar.size())
+				{
+					throw std::runtime_error("Invalid or oversized DXVK gzip archive.");
+				}
+				tar.append(buffer.data(), count);
+				if (result == Z_STREAM_END && stream.avail_in == 0)
+				{
+					return tar;
+				}
+				if (result == Z_STREAM_END || progress.cancelled())
+				{
+					throw std::runtime_error("DXVK decompression did not finish.");
+				}
+			}
+		}
+
+		std::string_view tar_field(std::string_view field)
+		{
+			return field.substr(0, field.find('\0'));
+		}
+
+		uint64_t tar_number(std::string_view field)
+		{
+			field = tar_field(field);
+			const auto start = field.find_first_not_of(' ');
+			const auto end = field.find_last_not_of(' ');
+			if (start == std::string_view::npos)
+			{
+				throw std::runtime_error("Invalid DXVK tar number.");
+			}
+			field = field.substr(start, end - start + 1);
+			uint64_t number{};
+			const auto last = field.data() + field.size();
+			const auto parsed = std::from_chars(field.data(), last, number, 8);
+			if (parsed.ec != std::errc{} || parsed.ptr != last)
+			{
+				throw std::runtime_error("Invalid DXVK tar number.");
+			}
+			return number;
+		}
+
+		bool safe_tar_path(std::string_view name)
+		{
+			if (name.empty() || name.front() == '/' || name.find_first_of("\\:") != std::string_view::npos)
+			{
+				return false;
+			}
+			while (!name.empty())
+			{
+				const auto slash = name.find('/');
+				if (name.substr(0, slash) == "..")
+				{
+					return false;
+				}
+				if (slash == std::string_view::npos)
+				{
+					break;
+				}
+				name.remove_prefix(slash + 1);
+			}
+			return true;
+		}
+
+		bool x86_dll(const std::string_view dll)
+		{
+			IMAGE_DOS_HEADER dos{};
+			IMAGE_FILE_HEADER file{};
+			DWORD signature{};
+			WORD magic{};
+			if (dll.size() < sizeof(dos))
+			{
+				return false;
+			}
+			std::memcpy(&dos, dll.data(), sizeof(dos));
+			if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew < static_cast<LONG>(sizeof(dos))
+				|| static_cast<size_t>(dos.e_lfanew) > dll.size() - sizeof(signature) - sizeof(file) - sizeof(magic))
+			{
+				return false;
+			}
+			const auto* nt = dll.data() + dos.e_lfanew;
+			std::memcpy(&signature, nt, sizeof(signature));
+			std::memcpy(&file, nt + sizeof(signature), sizeof(file));
+			std::memcpy(&magic, nt + sizeof(signature) + sizeof(file), sizeof(magic));
+			return signature == IMAGE_NT_SIGNATURE && file.Machine == IMAGE_FILE_MACHINE_I386
+				&& (file.Characteristics & IMAGE_FILE_DLL) && file.SizeOfOptionalHeader >= sizeof(magic)
+				&& magic == IMAGE_NT_OPTIONAL_HDR32_MAGIC;
+		}
+
+		std::string extract_dll(std::string_view tar, const std::string& basename)
+		{
+			const auto wanted = basename + "/x32/d3d9.dll";
+			std::string_view dll, long_name;
+			bool skip_next = false;
+			while (tar.size() >= tar_block)
+			{
+				const auto header = tar.substr(0, tar_block);
+				tar.remove_prefix(tar_block);
+				if (header.find_first_not_of('\0') == std::string_view::npos)
+				{
+					if (tar.size() >= tar_block && tar.find_first_not_of('\0') == std::string_view::npos
+						&& long_name.empty() && !skip_next && x86_dll(dll))
+					{
+						return std::string(dll);
+					}
+					break;
+				}
+
+				unsigned checksum = 0;
+				for (size_t i = 0; i < tar_block; ++i)
+				{
+					checksum += i >= 148 && i < 156 ? 32u : static_cast<unsigned char>(header[i]);
+				}
+				const auto size = tar_number(header.substr(124, 12));
+				if (header.substr(257, 5) != "ustar" || checksum != tar_number(header.substr(148, 8))
+					|| size > tar.size())
+				{
+					break;
+				}
+				const auto data = tar.substr(0, static_cast<size_t>(size));
+				const auto padded = (data.size() + tar_block - 1) / tar_block * tar_block;
+				if (padded > tar.size())
+				{
+					break;
+				}
+				tar.remove_prefix(padded);
+
+				const auto type = header[156];
+				if (type == 'L')
+				{
+					long_name = tar_field(data);
+					if (!safe_tar_path(long_name))
+					{
+						break;
+					}
+					continue;
+				}
+				if (type == 'g' || type == 'S') // Global PAX metadata and sparse files are unsupported.
+				{
+					break;
+				}
+				if (type == 'x' || type == 'K')
+				{
+					skip_next = true;
+					continue;
+				}
+
+				const auto prefix = header[262] == '\0' ? tar_field(header.substr(345, 155)) : std::string_view{};
+				const auto name = tar_field(header.substr(0, 100));
+				const auto path = !long_name.empty() ? std::string(long_name)
+					: prefix.empty() ? std::string(name) : std::format("{}/{}", prefix, name);
+				if (!safe_tar_path(path))
+				{
+					break;
+				}
+				if (!skip_next && path == wanted && (type == '\0' || type == '0'))
+				{
+					if (!dll.empty() || data.empty() || data.size() > max_dll)
+					{
+						break;
+					}
+					dll = data;
+				}
+				long_name = {};
+				skip_next = false;
+			}
+			throw std::runtime_error("The DXVK archive has no valid x86 d3d9.dll.");
+		}
+
+		std::string hex(const unsigned char* bytes, const size_t size)
+		{
+			constexpr std::string_view digits = "0123456789abcdef";
+			std::string result;
+			result.reserve(size * 2);
+			for (size_t i = 0; i < size; ++i)
+			{
+				result.push_back(digits[bytes[i] >> 4]);
+				result.push_back(digits[bytes[i] & 15]);
+			}
+			return result;
+		}
+
+		std::string sha256(const std::string_view bytes)
+		{
+			std::array<unsigned char, 32> hash{};
+			DWORD size = static_cast<DWORD>(hash.size());
+			if (!CryptHashCertificate2(BCRYPT_SHA256_ALGORITHM, 0, nullptr,
+				reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), hash.data(), &size)
+				|| size != hash.size())
+			{
+				throw file_error("Could not hash d3d9.dll");
+			}
+			return hex(hash.data(), hash.size());
+		}
+
+		std::string file_id(const BY_HANDLE_FILE_INFORMATION& info)
+		{
+			return std::format("{:08x}{:08x}{:08x}", info.dwVolumeSerialNumber,
+				info.nFileIndexHigh, info.nFileIndexLow);
+		}
+
+		BY_HANDLE_FILE_INFORMATION file_info(const file_handle& file)
+		{
+			BY_HANDLE_FILE_INFORMATION info{};
+			if (!GetFileInformationByHandle(file.get(), &info))
+			{
+				throw file_error("Could not identify d3d9.dll");
+			}
+			return info;
+		}
+
+		file_handle open_dll(const std::filesystem::path& path)
+		{
+			const auto file = CreateFileW(path.c_str(), GENERIC_READ | DELETE, FILE_SHARE_READ,
+				nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+			if (file == INVALID_HANDLE_VALUE)
+			{
+				const auto error = GetLastError();
+				if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND)
+				{
+					return {};
+				}
+				throw file_error("Could not open d3d9.dll");
+			}
+			return file_handle(file);
+		}
+
+		void erase_dll(file_handle& file)
+		{
+			FILE_DISPOSITION_INFO disposition{ TRUE };
+			if (!SetFileInformationByHandle(file.get(), FileDispositionInfo, &disposition, sizeof(disposition)))
+			{
+				throw file_error("Could not remove the launcher-installed d3d9.dll");
+			}
+			file.reset();
+		}
+
+		// Hold this handle from verification through removal so the file cannot be swapped out.
+		installed_dll* find_owner(game_state& state, const std::string& folder,
+			const file_handle& file)
+		{
+			if (!file)
+			{
+				return nullptr;
+			}
+			const auto info = file_info(file);
+			if (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)
+				|| info.nFileSizeHigh || info.nFileSizeLow == 0 || info.nFileSizeLow > max_dll)
+			{
+				return nullptr;
+			}
+			const auto id = file_id(info);
+			const auto candidate = std::ranges::find_if(state.files, [&](const installed_dll& item)
+			{
+				return (folder.empty() || item.folder == folder) && item.file_id == id;
+			});
+			if (candidate == state.files.end())
+			{
+				return nullptr;
+			}
+
+			std::string bytes(info.nFileSizeLow, '\0');
+			DWORD read{};
+			if (!ReadFile(file.get(), bytes.data(), info.nFileSizeLow, &read, nullptr) || read != info.nFileSizeLow)
+			{
+				throw file_error("Could not read d3d9.dll");
+			}
+			return sha256(bytes) == candidate->hash ? &*candidate : nullptr;
+		}
+
+		std::filesystem::path path_from_utf8(const std::string& path)
+		{
+			return std::filesystem::path(std::u8string(path.begin(), path.end()));
+		}
+
+		std::string path_to_utf8(const std::filesystem::path& path)
+		{
+			const auto utf8 = path.u8string();
+			return std::string(utf8.begin(), utf8.end());
+		}
+
+		file_handle create_stage(const std::filesystem::path& directory)
+		{
+			GUID guid{};
+			if (FAILED(CoCreateGuid(&guid)))
+			{
+				throw std::runtime_error("Could not name the DXVK temporary file.");
+			}
+			const auto name = std::format(".launcher-dxvk-{}.tmp",
+				hex(reinterpret_cast<const unsigned char*>(&guid), sizeof(guid)));
+			const auto path = directory / name;
+			const auto file = CreateFileW(path.c_str(), GENERIC_WRITE | DELETE, 0,
+				nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+			if (file == INVALID_HANDLE_VALUE)
+			{
+				throw file_error("Could not create a DXVK temporary file");
+			}
+			return file_handle(file);
+		}
+
+		void discard_stage(const file_handle& file)
+		{
+			FILE_DISPOSITION_INFO disposition{ TRUE };
+			if (!SetFileInformationByHandle(file.get(), FileDispositionInfo, &disposition, sizeof(disposition)))
+			{
+				printf("dxvk: could not discard temporary file (error %lu)\n", GetLastError());
+			}
+		}
+
+		void write_stage(const file_handle& file, const std::string_view bytes)
+		{
+			DWORD written{};
+			if (!WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr)
+				|| written != bytes.size() || !FlushFileBuffers(file.get()))
+			{
+				throw file_error("Could not write a DXVK temporary file");
+			}
+		}
+
+		void publish_stage(const file_handle& file, const std::filesystem::path& target, const bool replace)
+		{
+			const auto& name = target.native();
+			const auto length = name.size() * sizeof(wchar_t);
+			const auto size = sizeof(FILE_RENAME_INFO) + length;
+			const auto buffer = std::make_unique<std::byte[]>(size);
+			auto* info = new (buffer.get()) FILE_RENAME_INFO{};
+			info->ReplaceIfExists = replace;
+			info->FileNameLength = static_cast<DWORD>(length);
+			std::memcpy(info->FileName, name.data(), length);
+			if (!SetFileInformationByHandle(file.get(), FileRenameInfo, info, static_cast<DWORD>(size)))
+			{
+				throw file_error(replace ? "Could not save DXVK's ownership records"
+					: "Could not put DXVK's d3d9.dll in the game folder");
+			}
+		}
+
+		game_state read_state(const std::filesystem::path& path)
+		{
+			std::ifstream stream(path, std::ios::binary);
+			if (!stream && !std::filesystem::exists(path))
+			{
+				return {};
+			}
+			const std::string bytes{ std::istreambuf_iterator<char>(stream), {} };
+			game_state state;
+			JS::ParseContext context(bytes);
+			if (context.parseTo(state) != JS::Error::NoError)
+			{
+				throw std::runtime_error("Could not read DXVK's ownership records.");
+			}
+			return state;
+		}
+
+		void save_state(const std::filesystem::path& path, const game_state& state)
+		{
+			const auto stage = create_stage(path.parent_path());
+			bool saved = false;
+			const auto discard = utils::finally([&]
+			{
+				if (!saved)
+				{
+					discard_stage(stage);
+				}
+			});
+			write_stage(stage, JS::serializeStruct(state));
+			publish_stage(stage, path, true);
+			saved = true;
+		}
+
+		void clean_previous_folders(game_state& state, const std::string& current_folder)
+		{
+			std::unordered_set<std::string> folders;
+			for (const auto& item : state.files)
+			{
+				if (item.folder != current_folder)
+				{
+					folders.insert(item.folder);
+				}
+			}
+
+			for (const auto& folder : folders)
+			{
+				const auto path = path_from_utf8(folder);
+				std::error_code error;
+				if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
+				{
+					// Keep the record in case a drive is disconnected or the folder is temporarily gone.
+					continue;
+				}
+				auto file = open_dll(path / dll_name);
+				if (find_owner(state, folder, file))
+				{
+					erase_dll(file);
+					printf("dxvk: removed launcher-installed d3d9.dll from %s\n", folder.c_str());
+				}
+				std::erase_if(state.files, [&](const installed_dll& item) { return item.folder == folder; });
+			}
+		}
+
+		void sync_game(const config::game_settings& settings, const overlay::progress& progress)
+		{
+			const auto major = branch_major(settings.dxvk_branch);
+			const auto enabled = major != '\0';
+			if (!enabled && !settings.dxvk_branch.empty())
+			{
+				printf("dxvk: unknown branch \"%s\" for %s, treating it as none\n",
+					settings.dxvk_branch.c_str(), settings.id.c_str());
+			}
+
+			const auto state_path = utils::plutonium::get_launcher_data_path()
+				/ std::format("launcher-dxvk-{}.json", settings.id);
+			auto state = read_state(state_path);
+			if (!enabled && state.files.empty())
+			{
+				return;
+			}
+
+			std::filesystem::path directory;
+			const std::filesystem::path configured(settings.install_path);
+			std::error_code error;
+			if (configured.is_absolute() && std::filesystem::is_directory(configured, error))
+			{
+				directory = std::filesystem::canonical(configured);
+			}
+			else if (enabled)
+			{
+				throw std::runtime_error("Set a valid game folder before installing DXVK.");
+			}
+
+			const auto folder = path_to_utf8(directory);
+			auto existing = directory.empty() ? file_handle{} : open_dll(directory / dll_name);
+			const auto matched = find_owner(state, {}, existing);
+			const auto relocated = matched && matched->folder != folder;
+			if (relocated)
+			{
+				matched->folder = folder;
+			}
+			const auto old_id = matched ? matched->file_id : std::string{};
+			const auto old_version = matched ? matched->version : std::string{};
+			if (!enabled)
+			{
+				existing.reset();
+			}
+
+			const auto before = state.files.size();
+			clean_previous_folders(state, enabled ? folder : std::string{});
+			if (relocated || state.files.size() != before)
+			{
+				save_state(state_path, state);
+			}
+			if (!enabled || progress.cancelled())
+			{
+				return;
+			}
+
+			if (existing && old_id.empty())
+			{
+				throw std::runtime_error("Kept the existing unmanaged d3d9.dll.");
+			}
+
+			const auto version = get_release(major, progress);
+			if (old_version == version.tag)
+			{
+				printf("dxvk: %s is already installed for %s\n", version.tag.c_str(), settings.id.c_str());
+				return;
+			}
+			const auto gzip = fetch(version.url, std::format("Downloading DXVK {}...", version.tag),
+				max_download, progress);
+			if (!progress("Extracting DXVK d3d9.dll...", -1.0f))
+			{
+				return;
+			}
+			const auto dll = extract_dll(unzip_gzip(gzip, progress), version.basename);
+			if (progress.cancelled())
+			{
+				return;
+			}
+
+			const auto stage = create_stage(directory);
+			bool installed = false;
+			const auto discard = utils::finally([&]
+			{
+				if (!installed)
+				{
+					discard_stage(stage);
+				}
+			});
+			write_stage(stage, dll);
+
+			// Persist both identities before changing the game folder. A retry can recognize either DLL.
+			std::erase_if(state.files, [&](const installed_dll& item)
+			{
+				return item.folder == folder && item.file_id != old_id;
+			});
+			state.files.push_back({ folder, version.tag, sha256(dll), file_id(file_info(stage)) });
+			save_state(state_path, state);
+			if (progress.cancelled())
+			{
+				return;
+			}
+			if (existing)
+			{
+				erase_dll(existing);
+			}
+			publish_stage(stage, directory / dll_name, false);
+			installed = true;
+			printf("dxvk: installed %s to %s\n", version.tag.c_str(), folder.c_str());
+
+			// Some filesystems give a file a new identity on rename.
+			const auto published_id = file_id(file_info(stage));
+			auto& record = state.files.back();
+			if (record.file_id != published_id || !old_id.empty())
+			{
+				record.file_id = published_id;
+				const auto previous_end = state.files.end() - 1;
+				const auto previous = std::remove_if(state.files.begin(), previous_end, [&](const installed_dll& item)
+				{
+					return item.folder == folder;
+				});
+				state.files.erase(previous, previous_end);
+				save_state(state_path, state);
+			}
+		}
+	}
+
+	std::string sync(const config::game_settings& settings, const bool online,
+		const overlay::progress& progress)
+	{
+		if (utils::steam::under_wine() || progress.cancelled() || (!settings.dxvk_branch.empty() && !online))
+		{
+			return {};
+		}
+
+		try
+		{
+			const file_handle mutex(CreateMutexW(nullptr, FALSE, L"Local\\CompetitivePluto.DXVK"));
+			if (!mutex)
+			{
+				throw file_error("Could not coordinate DXVK updates");
+			}
+			const auto status = WaitForSingleObject(mutex.get(), 0);
+			if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED)
+			{
+				throw std::runtime_error("DXVK sync is busy. Try again on the next launch.");
+			}
+			const auto unlock = utils::finally([&] { ReleaseMutex(mutex.get()); });
+			sync_game(settings, progress);
+		}
+		catch (const std::exception& e)
+		{
+			printf("dxvk: %s\n", e.what());
+			if (!progress.cancelled())
+			{
+				return std::format("DXVK: {}", e.what());
+			}
+		}
+		return {};
+	}
+}
