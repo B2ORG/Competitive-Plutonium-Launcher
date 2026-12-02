@@ -222,7 +222,8 @@ namespace utils::io
 		return 0;
 	}
 
-	file_lock::file_lock(const std::filesystem::path& path, const std::string_view what)
+	file_lock::file_lock(const std::filesystem::path& path, const std::string_view what,
+		const std::function<bool()>& waiting)
 	{
 		std::filesystem::create_directories(path.parent_path());
 		handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
@@ -233,6 +234,25 @@ namespace utils::io
 		}
 
 		OVERLAPPED range{};
+		if (waiting)
+		{
+			while (!LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &range))
+			{
+				if (GetLastError() != ERROR_LOCK_VIOLATION)
+				{
+					CloseHandle(handle_);
+					throw std::runtime_error(std::format("Could not lock {}.", what));
+				}
+				if (!waiting())
+				{
+					CloseHandle(handle_);
+					throw cancelled();
+				}
+				Sleep(250);
+			}
+			return;
+		}
+
 		if (!LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range))
 		{
 			CloseHandle(handle_);

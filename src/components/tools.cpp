@@ -408,10 +408,14 @@ namespace tools
 			return path;
 		}
 
-		std::unique_ptr<utils::io::file_lock> lock_tool_changes()
+		std::unique_ptr<utils::io::file_lock> lock_tool_changes(const overlay::progress& progress)
 		{
+			// a Steam shortcut start or another launcher window can be applying its profile's tools
 			return std::make_unique<utils::io::file_lock>(profiles::data_directory() / "tool-files.lock",
-				"the tool files");
+				"the tool files", [&]
+			{
+				return progress("Waiting for another launcher to finish applying tools...", -1.0f);
+			});
 		}
 
 		bool valid_hash(const std::string& hash)
@@ -493,14 +497,30 @@ namespace tools
 
 		// A tool file that a profile switch removes but no download can bring back (edited by the
 		// player, an older release, or not from b2) is moved here and restored when it's wanted again.
-		std::filesystem::path kept_file_path(const tool& t)
+		// Profiles can use different install folders, so each folder keeps its own copy.
+		std::filesystem::path kept_file_path(const tool& t, const std::filesystem::path& root)
 		{
-			return profiles::data_directory() / "kept-tools" / t.id;
+			std::error_code ec;
+			auto folder = std::filesystem::weakly_canonical(root, ec).native();
+			if (ec)
+			{
+				folder = root.native();
+			}
+			std::ranges::transform(folder, folder.begin(), [](const wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+			const auto key = std::format("{:016x}", static_cast<std::uint64_t>(std::hash<std::wstring>{}(folder)));
+			return profiles::data_directory() / "kept-tools" / key / t.id;
 		}
 
-		void keep_file(const tool& t, const std::filesystem::path& file)
+		bool has_kept_file(const tool& t, const std::filesystem::path& root)
 		{
-			const auto kept = kept_file_path(t);
+			std::error_code ec;
+			return !is_archive(t) && std::filesystem::is_regular_file(kept_file_path(t, root), ec);
+		}
+
+		void keep_file(const tool& t, const std::filesystem::path& root)
+		{
+			const auto file = root / t.install_path;
+			const auto kept = kept_file_path(t, root);
 			std::filesystem::create_directories(kept.parent_path());
 			if (!MoveFileExW(file.c_str(), kept.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED
 				| MOVEFILE_WRITE_THROUGH))
@@ -511,12 +531,11 @@ namespace tools
 
 		bool restore_kept_file(const tool& t, const std::filesystem::path& root)
 		{
-			const auto kept = kept_file_path(t);
-			std::error_code ec;
-			if (is_archive(t) || !std::filesystem::is_regular_file(kept, ec))
+			if (!has_kept_file(t, root))
 			{
 				return false;
 			}
+			const auto kept = kept_file_path(t, root);
 
 			const auto destination = root / t.install_path;
 			std::filesystem::create_directories(destination.parent_path());
@@ -947,9 +966,43 @@ namespace tools
 				}
 
 				progress("Checking profile tools...", -1.0f);
-				const auto lock = lock_tool_changes();
+				const auto lock = lock_tool_changes(progress);
 				const auto root = utils::plutonium::get_install_path(settings);
 				const auto desired = desired_tools(*settings.wanted_tools);
+
+				// Before removing tools, learn which of their files a download can bring back.
+				// The rest (edited by the player, or not from b2) are kept aside instead.
+				if (online)
+				{
+					std::vector<std::string> unchecked;
+					for (const auto& t : registered_tools)
+					{
+						std::error_code ec;
+						const auto path = root / t.install_path;
+						if (std::ranges::find(desired, &t) != desired.end() || !std::filesystem::exists(path, ec))
+						{
+							continue;
+						}
+						const auto hash = get_checksum(path);
+						if (valid_hash(hash) && hash != t.hash && !get_remote_storage().get(hash))
+						{
+							unchecked.push_back(hash);
+						}
+					}
+					if (!unchecked.empty())
+					{
+						progress("Getting tool metadata...", -1.0f);
+						try
+						{
+							get_remote_storage().check(make_request(unchecked));
+						}
+						catch (...)
+						{
+							// unknown files are kept aside, so a failed check only costs an offline copy
+						}
+					}
+				}
+
 				std::vector<const tool*> failed_removals;
 				for (const auto& t : registered_tools)
 				{
@@ -970,10 +1023,12 @@ namespace tools
 							&& std::filesystem::exists(get_manifest_path(t, root))))
 						{
 							const auto hash = get_checksum(path);
-							const auto known = hash == t.hash || get_remote_storage().get(hash).has_value();
+							// the remote cache also stores an empty answer for hashes b2 doesn't know
+							const auto check = get_remote_storage().get(hash);
+							const auto known = hash == t.hash || (check && check->latest());
 							if (!is_archive(t) && std::filesystem::is_regular_file(path) && !known)
 							{
-								keep_file(t, path);
+								keep_file(t, root);
 							}
 							else if (known && cached_file(hash).empty())
 							{
@@ -1117,7 +1172,8 @@ namespace tools
 		std::vector<local_tool> locals;
 		std::vector<std::string> wanted;
 
-		gather_locals(utils::plutonium::get_install_path(), game_id, locals, wanted);
+		const auto root = utils::plutonium::get_install_path();
+		gather_locals(root, game_id, locals, wanted);
 		const auto desired = config::info.wanted_tools
 			? desired_tools(*config::info.wanted_tools) : std::vector<const tool*>{};
 		if (launcher::get()->online_ && !tasks_busy())
@@ -1157,7 +1213,7 @@ namespace tools
 
 			if (!local.installed)
 			{
-				if (latest)
+				if (latest || has_kept_file(*local.def, root))
 				{
 					status = state::ready;
 				}
@@ -1237,17 +1293,16 @@ namespace tools
 		if (!saved)
 		{
 			selection = previous;
-			// A save can fail publishing the live copy after writing the snapshot.
-			config::save();
 		}
 		const auto online = launcher::get()->online_;
 		overlay::run_task("APPLYING PROFILE TOOLS",
-			[saved, settings = config::info, online, refresh](const overlay::progress& progress)
+			[saved, error = config::save_error(), settings = config::info, online, refresh](
+				const overlay::progress& progress)
 		{
 			if (!saved)
 			{
-				progress("Could not save the profile's wanted tools", -1.0f);
-				progress.wait(4.0f);
+				progress(std::format("Could not save the profile's tools: {}", error), -1.0f);
+				progress.wait(5.0f);
 				return;
 			}
 			reconcile_tools(settings, online, progress, {}, refresh);

@@ -44,8 +44,10 @@ namespace tools_list
 		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label,
 			const button_colors& colors, const bool enabled)
 		{
+			ImGui::BeginDisabled(!enabled);
 			draw::button action_button(id, { button_width, button_height });
 			const auto item = action_button.place(pos);
+			ImGui::EndDisabled();
 
 			// the custom button ignores ImGui's disabled state, so dim it here
 			const auto hovered = enabled && item.hovered;
@@ -56,7 +58,7 @@ namespace tools_list
 			}
 			draw::rect_filled(item.min, item.max, color, 5.0f);
 
-			const auto text = draw::text_size(fonts::font_type::bold, 14.0f, label);
+			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f,
 				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
 				(item.min.y + item.max.y) * 0.5f, enabled ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110), label);
@@ -66,7 +68,7 @@ namespace tools_list
 
 		void draw_status_text(const std::string& text, const float right, const float mid_y, const ImU32 color)
 		{
-			const auto size = draw::text_size(fonts::font_type::bold, 14.0f, text);
+			const auto size = draw::text_size(fonts::font_type::bold, 15.0f, text);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
 		}
 
@@ -89,9 +91,9 @@ namespace tools_list
 			const auto second_button = info.wanted ? !info.installed || has_update || needs_repair : info.installed;
 			const auto description_right = second_button ? button_pos.x - 8.0f : right;
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, pos.x, pos.y + 52.0f, description_color,
-				popup::fit_text(fonts::font_type::bold, 14.0f, tool.description, description_right - pos.x));
+				popup::fit_text(fonts::font_type::bold, 15.0f, tool.description, description_right - pos.x));
 			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE,
-				popup::fit_text(fonts::font_type::bold, 17.0f, tool.name, button_pos.x - 8.0f - pos.x));
+				popup::fit_text(fonts::font_type::bold, 18.0f, tool.name, button_pos.x - 8.0f - pos.x));
 
 			// a running install or removal shows what it is doing instead of buttons
 			if (busy && info.wanted != info.installed)

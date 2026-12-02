@@ -205,4 +205,28 @@ namespace popup
 
 		return result + "...";
 	}
+
+	void message(const float x, const float center_y, const float max_width, const ImU32 color,
+		const std::string& text)
+	{
+		constexpr auto size = 13.0f;
+		const auto shown = fit_text(fonts::font_type::regular, size, text, max_width);
+		draw::text_centered_y(fonts::font_type::regular, size, x, center_y, color, shown);
+		if (shown.size() == text.size())
+		{
+			return;
+		}
+
+		const auto shown_width = draw::text_size(fonts::font_type::regular, size, shown).x;
+		if (ImGui::IsMouseHoveringRect({ x, center_y - size }, { x + shown_width, center_y + size }))
+		{
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
+			ImGui::BeginTooltip();
+			ImGui::PushTextWrapPos(shown_width);
+			ImGui::TextUnformatted(text.c_str());
+			ImGui::PopTextWrapPos();
+			ImGui::EndTooltip();
+			ImGui::PopStyleVar();
+		}
+	}
 }

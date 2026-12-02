@@ -96,16 +96,11 @@ namespace name_prompt
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 8.0f, 14.0f });
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
 		ImGui::PushStyleColor(ImGuiCol_PopupBg, popup::background_color);
-		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
 		ImGui::PushStyleColor(ImGuiCol_Separator, popup::separator_color);
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(255, 255, 255, 15));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(255, 255, 255, 30));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(255, 255, 255, 30));
-		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 150));
+		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, popup::overlay_color);
+		// also gives the window its border color
+		popup::push_field_style();
 
 		bool dismissed = false;
 		constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
@@ -120,8 +115,9 @@ namespace name_prompt
 			ImGui::EndPopup();
 		}
 
-		ImGui::PopStyleColor(7);
-		ImGui::PopStyleVar(7);
+		popup::pop_field_style();
+		ImGui::PopStyleColor(3);
+		ImGui::PopStyleVar(4);
 		return dismissed;
 	}
 }

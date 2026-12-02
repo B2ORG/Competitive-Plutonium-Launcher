@@ -476,7 +476,8 @@ namespace dxvk
 			}
 		}
 
-		void publish_stage(const file_handle& file, const std::filesystem::path& target, const bool replace)
+		// Renames the open file. The handle keeps pointing at it, so the file can't be swapped out.
+		bool rename_file(const file_handle& file, const std::filesystem::path& target, const bool replace)
 		{
 			const auto& name = target.native();
 			const auto length = name.size() * sizeof(wchar_t);
@@ -486,7 +487,12 @@ namespace dxvk
 			info->ReplaceIfExists = replace;
 			info->FileNameLength = static_cast<DWORD>(length);
 			std::memcpy(info->FileName, name.data(), length);
-			if (!SetFileInformationByHandle(file.get(), FileRenameInfo, info, static_cast<DWORD>(size)))
+			return SetFileInformationByHandle(file.get(), FileRenameInfo, info, static_cast<DWORD>(size));
+		}
+
+		void publish_stage(const file_handle& file, const std::filesystem::path& target, const bool replace)
+		{
+			if (!rename_file(file, target, replace))
 			{
 				throw file_error(replace ? "Could not save DXVK's ownership records"
 					: "Could not put DXVK's d3d9.dll in the game folder");
@@ -496,9 +502,15 @@ namespace dxvk
 		game_state read_state(const std::filesystem::path& path)
 		{
 			std::ifstream stream(path, std::ios::binary);
-			if (!stream && !std::filesystem::exists(path))
+			if (!stream)
 			{
-				return {};
+				std::error_code ec;
+				if (!std::filesystem::exists(path, ec) && !ec)
+				{
+					return {};
+				}
+				// locked or no access: the records are fine, just not readable right now
+				throw file_error("Could not read DXVK's ownership records");
 			}
 			const std::string bytes{ std::istreambuf_iterator<char>(stream), {} };
 			stream.close();
@@ -509,8 +521,10 @@ namespace dxvk
 				// Set the file aside. An unknown d3d9.dll is then kept rather than deleted.
 				auto corrupt = path;
 				corrupt += ".corrupt";
-				std::error_code ec;
-				std::filesystem::rename(path, corrupt, ec);
+				if (!MoveFileExW(path.c_str(), corrupt.c_str(), MOVEFILE_REPLACE_EXISTING))
+				{
+					throw file_error("Could not set aside DXVK's unreadable ownership records");
+				}
 				printf("dxvk: ownership records were unreadable, moved them to %s\n",
 					utils::io::path_to_utf8(corrupt).c_str());
 				return {};
@@ -549,6 +563,7 @@ namespace dxvk
 
 		// Game folders where some profile has DXVK selected for this game. Profiles can share a
 		// folder or use different ones; a DLL another profile relies on stays in place.
+		// Empty when a profile can't be read, since its folders are then unknown.
 		std::optional<std::unordered_set<std::string>> folders_in_use(const std::string& game_id)
 		{
 			try
@@ -589,14 +604,11 @@ namespace dxvk
 				return;
 			}
 
+			// without the full list of profiles, only this profile's own folder is cleaned
 			const auto in_use = folders_in_use(game_id);
-			if (!in_use)
-			{
-				return;
-			}
 			std::erase_if(folders, [&](const std::string& folder)
 			{
-				return folder != current_folder && in_use->contains(folder);
+				return folder != current_folder && (!in_use || in_use->contains(folder));
 			});
 
 			for (const auto& folder : folders)
@@ -755,12 +767,37 @@ namespace dxvk
 			{
 				return;
 			}
+
+			// The working DLL moves aside and is only deleted once the new one is in place.
+			const auto target = directory / dll_name;
+			if (existing && !rename_file(existing, directory / ".launcher-dxvk-previous.tmp", true))
+			{
+				throw file_error("Could not replace d3d9.dll in the game folder");
+			}
+			try
+			{
+				publish_stage(stage, target, false);
+			}
+			catch (...)
+			{
+				if (existing && !rename_file(existing, target, false))
+				{
+					printf("dxvk: could not put the previous d3d9.dll back (error %lu)\n", GetLastError());
+				}
+				throw;
+			}
+			installed = true;
 			if (existing)
 			{
-				erase_dll(existing);
+				try
+				{
+					erase_dll(existing);
+				}
+				catch (const std::exception& e)
+				{
+					printf("dxvk: %s\n", e.what());
+				}
 			}
-			publish_stage(stage, directory / dll_name, false);
-			installed = true;
 			printf("dxvk: installed %s to %s\n", version.tag.c_str(), folder.c_str());
 
 			// Some filesystems give a file a new identity on rename.

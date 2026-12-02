@@ -6,8 +6,16 @@ namespace utils::io
 	class file_lock
 	{
 	public:
-		// `what` names the locked data in error messages, e.g. "the profile store"
-		file_lock(const std::filesystem::path& path, std::string_view what);
+		// thrown when `waiting` gives up
+		struct cancelled : std::runtime_error
+		{
+			cancelled() : std::runtime_error("Cancelled while waiting for another launcher.") {}
+		};
+
+		// `what` names the locked data in error messages, e.g. "the profile store".
+		// While another process holds the lock, `waiting` is called every 250 ms; returning false gives up.
+		file_lock(const std::filesystem::path& path, std::string_view what,
+			const std::function<bool()>& waiting = {});
 		~file_lock();
 
 		file_lock(const file_lock&) = delete;

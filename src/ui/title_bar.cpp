@@ -1,7 +1,9 @@
 #include <std_include.hpp>
 
 #include "title_bar.hpp"
+#include "intro.hpp"
 #include "overlay.hpp"
+#include "popup.hpp"
 #include "profiles.hpp"
 #include "settings.hpp"
 #include "resource.hpp"
@@ -25,12 +27,14 @@ namespace title_bar
 		constexpr auto icon_color = IM_COL32_WHITE;
 		constexpr auto separator_color = IM_COL32(255, 255, 255, 55);
 
-		bool corner_button(const char* id, const float x, ImVec2& center)
+		bool corner_button(const char* id, const float x, ImVec2& center, const bool enabled = true)
 		{
 			ImGui::SetCursorPos({ x, 0.0f });
 
 			const auto is_close = !std::strcmp(id, "##close");
+			ImGui::BeginDisabled(!enabled);
 			const bool clicked = ImGui::InvisibleButton(id, { button_width, title_bar_height });
+			ImGui::EndDisabled();
 
 			const auto min = ImGui::GetItemRectMin();
 			const auto max = ImGui::GetItemRectMax();
@@ -72,28 +76,50 @@ namespace title_bar
 			return x + draw::text_size(fonts::font_type::bold, 16.0f, label).x;
 		}
 
-		void draw_top_buttons(float win_width)
+		// With more than one profile, the active one is named left of the profiles button.
+		// Returns where the free space of the title bar ends (screen coordinates).
+		float draw_profile_name(const float buttons_x, const float center_y, const float min_x, const ImU32 color)
+		{
+			const auto& name = profiles::active_name();
+			if (profiles::count() < 2 || name.empty())
+			{
+				return buttons_x;
+			}
+
+			constexpr auto size = 14.0f;
+			constexpr auto max_width = 180.0f;
+			const auto shown = popup::fit_text(fonts::font_type::bold, size, name,
+				std::min(max_width, buttons_x - min_x - 8.0f));
+			const auto width = draw::text_size(fonts::font_type::bold, size, shown).x;
+			const auto x = std::floor(buttons_x - 4.0f - width);
+			draw::text_centered_y(fonts::font_type::bold, size, x, center_y, color, shown);
+			return x - 12.0f;
+		}
+
+		float draw_top_buttons(const float win_width, const float min_x)
 		{
 			const float buttons_x = win_width - button_width * 2.0f;
+			const auto profiles_x = buttons_x - button_width * 2.0f;
 			ImVec2 c{};
 
-			if (corner_button("##profiles", buttons_x - button_width * 2.0f, c))
+			// these open popups that a running task or the intro would cover
+			const auto enabled = !overlay::busy() && !intro::playing();
+			const auto color = enabled ? icon_color : IM_COL32(255, 255, 255, 90);
+
+			if (corner_button("##profiles", profiles_x, c, enabled))
 			{
 				profiles_ui::open();
 			}
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-			{
-				const auto& name = profiles::active_name();
-				ImGui::SetTooltip("%s", name.empty() ? "Profiles" : std::format("Profile: {}", name).c_str());
-			}
-			draw::rect({ c.x - 9.0f, c.y - 5.0f }, { c.x + 5.0f, c.y + 8.0f }, icon_color, 1.0f, 2.0f);
-			draw::line({ c.x - 5.0f, c.y - 8.0f }, { c.x + 8.0f, c.y - 8.0f }, icon_color);
-			draw::line({ c.x + 8.0f, c.y - 8.0f }, { c.x + 8.0f, c.y + 4.0f }, icon_color);
-			draw::line({ c.x - 6.0f, c.y }, { c.x + 2.0f, c.y }, icon_color);
-			draw::line({ c.x - 6.0f, c.y + 3.0f }, { c.x, c.y + 3.0f }, icon_color);
+			ImGui::SetItemTooltip("Profiles");
+			draw::rect({ c.x - 9.0f, c.y - 5.0f }, { c.x + 5.0f, c.y + 8.0f }, color, 1.0f, 2.0f);
+			draw::line({ c.x - 5.0f, c.y - 8.0f }, { c.x + 8.0f, c.y - 8.0f }, color);
+			draw::line({ c.x + 8.0f, c.y - 8.0f }, { c.x + 8.0f, c.y + 4.0f }, color);
+			draw::line({ c.x - 6.0f, c.y }, { c.x + 2.0f, c.y }, color);
+			draw::line({ c.x - 6.0f, c.y + 3.0f }, { c.x, c.y + 3.0f }, color);
+			const auto free_end = draw_profile_name(ImGui::GetWindowPos().x + profiles_x, c.y, min_x, color);
 
 			// settings
-			if (corner_button("##settings", buttons_x - button_width, c))
+			if (corner_button("##settings", buttons_x - button_width, c, enabled))
 			{
 				settings::open_settings();
 			}
@@ -101,7 +127,7 @@ namespace title_bar
 			constexpr auto icon_size = 20.0f;
 			draw::image(images::get(IDR_SETTINGS_ICON, static_cast<int>(icon_size)),
 				{ std::floor(c.x) - icon_size * 0.5f, std::floor(c.y) - icon_size * 0.5f },
-				{ icon_size, icon_size });
+				{ icon_size, icon_size }, color);
 
 			// _ button
 			if (corner_button("##min", buttons_x, c))
@@ -117,6 +143,7 @@ namespace title_bar
 			}
 			draw::line({ c.x - 5, c.y - 5 }, { c.x + 5, c.y + 5 }, icon_color);
 			draw::line({ c.x - 5, c.y + 5 }, { c.x + 5, c.y - 5 }, icon_color);
+			return free_end;
 		}
 	}
 
@@ -134,11 +161,11 @@ namespace title_bar
 			border_color);
 
 		const auto progress_x = draw_logo(origin) + 24.0f;
-		draw_top_buttons(win_width);
+		const auto free_end = draw_top_buttons(win_width, progress_x);
 
 		const auto buttons_x = win_width - button_width * 4.0f;
 		overlay::draw_background({ progress_x, origin.y + 6.0f },
-			std::min(420.0f, origin.x + buttons_x - progress_x - 16.0f));
+			std::min(420.0f, free_end - progress_x - 16.0f));
 
 		// make this draggable
 		window::set_draggable_region(static_cast<int>(title_bar_height), static_cast<int>(buttons_x));

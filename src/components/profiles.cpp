@@ -7,7 +7,6 @@
 #include "tools.hpp"
 
 #include <ui/overlay.hpp>
-#include <utils/finally.hpp>
 #include <utils/plutonium.hpp>
 #include <utils/steam_shortcut_store.hpp>
 
@@ -20,13 +19,16 @@ namespace profiles
 		std::string last_save_error;
 		std::string recovery_notice;
 		std::string active_profile_name;
+		std::size_t profile_count = 0;
+		std::unordered_set<std::string> loaded_game_folders;
 
-		void remember_active_name(const index& state)
+		// what the title bar shows, kept from the last index this launcher read or wrote
+		void remember_active(const index& state)
 		{
 			const auto active = std::ranges::find(state.entries, state.active, &entry::id);
 			active_profile_name = active != state.entries.end() ? active->name : std::string{};
+			profile_count = state.entries.size();
 		}
-		std::unordered_set<std::string> loaded_game_folders;
 
 		void log(const std::string& message)
 		{
@@ -43,6 +45,12 @@ namespace profiles
 		std::filesystem::path state_path()
 		{
 			return data_directory() / "state.json";
+		}
+
+		// the last index that was written successfully, used if state.json gets damaged
+		std::filesystem::path state_backup_path()
+		{
+			return data_directory() / "state.json.bak";
 		}
 
 		std::filesystem::path snapshot_path(const unsigned int id)
@@ -94,14 +102,21 @@ namespace profiles
 
 		void write_index(const index& state)
 		{
-			if (!utils::io::write_file_atomically(state_path(), JS::serializeStruct(state)))
+			const auto data = JS::serializeStruct(state);
+			if (!utils::io::write_file_atomically(state_path(), data))
 			{
 				throw std::runtime_error("Could not save the profile index.");
 			}
+			if (!utils::io::write_file_atomically(state_backup_path(), data))
+			{
+				log("Could not update the profile index backup.");
+			}
+			remember_active(state);
 		}
 
 		// state.json is unreadable: rebuild it from the profile files so the launcher isn't stuck.
-		// Profile names are lost, the old file is kept next to it.
+		// Names, the active profile and used ids come from the backup when it can be read, so a
+		// deleted profile's id (which a Steam shortcut may still use) is not given out again.
 		index rebuild_index()
 		{
 			std::vector<unsigned int> ids;
@@ -129,23 +144,37 @@ namespace profiles
 			}
 
 			std::ranges::sort(ids);
+			index backup;
+			const auto has_backup = read_json(state_backup_path(), backup);
+
 			index state;
+			auto names_lost = false;
 			for (const auto id : ids)
 			{
+				const auto known = std::ranges::find(backup.entries, id, &entry::id);
+				if (has_backup && known != backup.entries.end() && !known->name.empty())
+				{
+					state.entries.push_back({ id, known->name });
+					continue;
+				}
+				names_lost = true;
 				state.entries.push_back({ id, id == ids.front() ? "Default" : std::format("Profile {}", id) });
 			}
-			state.active = ids.front();
-			state.next_id = ids.back() + 1;
-			state.legacy_shortcuts_profile = ids.front();
-			state.migrated_pluto_files = config::info.migrated_pluto_files;
+			const auto exists = [&](const unsigned int id) { return std::ranges::contains(ids, id); };
+			state.active = has_backup && exists(backup.active) ? backup.active : ids.front();
+			state.next_id = std::max(ids.back() + 1, has_backup ? backup.next_id : 0u);
+			state.legacy_shortcuts_profile = has_backup && backup.legacy_shortcuts_profile
+				&& backup.legacy_shortcuts_profile < state.next_id ? backup.legacy_shortcuts_profile : ids.front();
+			state.migrated_pluto_files = has_backup ? backup.migrated_pluto_files : config::info.migrated_pluto_files;
 
-			auto backup = state_path();
-			backup += ".corrupt";
+			auto corrupt = state_path();
+			corrupt += ".corrupt";
 			std::error_code ec;
-			std::filesystem::copy_file(state_path(), backup, std::filesystem::copy_options::overwrite_existing, ec);
+			std::filesystem::copy_file(state_path(), corrupt, std::filesystem::copy_options::overwrite_existing, ec);
 			write_index(state);
-			recovery_notice = std::format("The profile list was damaged and has been rebuilt from {} profile file{}. "
-				"Rename your profiles again.", ids.size(), ids.size() == 1 ? "" : "s");
+			recovery_notice = names_lost
+				? "The profile list was damaged and has been rebuilt. Some profile names were lost, rename them again."
+				: "The profile list was damaged and has been restored from its backup.";
 			log(recovery_notice);
 			return state;
 		}
@@ -243,6 +272,8 @@ namespace profiles
 			throw std::runtime_error("No profile IDs are available.");
 		}
 
+		// Strict on purpose, unlike utils::string::from_utf8: invalid UTF-8 gives an empty
+		// result, which validate_name rejects instead of guessing a code page.
 		std::wstring wide_name(const std::string& name)
 		{
 			const auto bytes = static_cast<int>(name.size());
@@ -325,6 +356,23 @@ namespace profiles
 				throw std::runtime_error("Another launcher changed the active profile. Reopen this launcher.");
 			}
 		}
+
+		// Runs the settings-change hooks once the new profile is active.
+		void apply_switched_config(const config::user_config& previous)
+		{
+			launcher::set_game_selection(config::info.last_game);
+			steam_shortcuts::sync();
+
+			// profiles can use a different Plutonium install folder
+			if (previous.plutonium_install_path != config::info.plutonium_install_path)
+			{
+				updater::pluto::start();
+			}
+
+			tools::queue_reconcile();
+			// installs, switches or removes DXVK for games whose branch or folder changed
+			dxvk::on_settings_saved();
+		}
 	}
 
 	const std::filesystem::path& data_directory()
@@ -347,7 +395,7 @@ namespace profiles
 		return path;
 	}
 
-	bool load(const bool live_config_valid)
+	bool load(const bool live_config_valid, const bool may_write_live)
 	{
 		try
 		{
@@ -361,7 +409,6 @@ namespace profiles
 				state.migrated_pluto_files = config::info.migrated_pluto_files;
 				write_index(state);
 				loaded_profile = state.active;
-				remember_active_name(state);
 				can_save_snapshot = true;
 				remember_game_folders();
 				return false;
@@ -378,7 +425,7 @@ namespace profiles
 				state = rebuild_index();
 			}
 			loaded_profile = state.active;
-			remember_active_name(state);
+			remember_active(state);
 			migrate_tool_selections(state);
 			const auto migrated = config::info.migrated_pluto_files || state.migrated_pluto_files;
 			can_save_snapshot = live_config_valid;
@@ -397,9 +444,7 @@ namespace profiles
 			config::info = std::move(settings);
 			can_save_snapshot = true;
 			remember_game_folders();
-			const auto* l = launcher::get();
-			const auto prompt_pending = l->first_start_ && !l->headless_;
-			if (refresh_live && !prompt_pending && !config::save_live())
+			if (refresh_live && may_write_live && !config::save_live())
 			{
 				log("Could not refresh launcher-config.json from the active profile.");
 			}
@@ -470,6 +515,11 @@ namespace profiles
 		return active_profile_name;
 	}
 
+	std::size_t count()
+	{
+		return profile_count;
+	}
+
 	index list()
 	{
 		const auto lock = lock_store();
@@ -507,14 +557,7 @@ namespace profiles
 		std::vector<config::user_config> settings;
 		for (const auto& item : state.entries)
 		{
-			try
-			{
-				settings.push_back(read_profile(item.id));
-			}
-			catch (const std::exception& e)
-			{
-				log(e.what());
-			}
+			settings.push_back(read_profile(item.id));
 		}
 		return settings;
 	}
@@ -522,7 +565,16 @@ namespace profiles
 	config::user_config load_for_launch(const unsigned int id)
 	{
 		const auto lock = lock_store();
-		auto state = read_index();
+		index state;
+		try
+		{
+			state = read_index();
+		}
+		catch (const std::exception& e)
+		{
+			log(e.what());
+			throw std::runtime_error("The profile list could not be read. Open the launcher to repair it.");
+		}
 		if (std::ranges::find(state.entries, id, &entry::id) == state.entries.end())
 		{
 			throw std::runtime_error("The profile of this Steam shortcut was deleted. "
@@ -577,7 +629,6 @@ namespace profiles
 			check_active(state);
 			find_entry(state, id)->name = validate_name(state, std::move(name), id);
 			write_index(state);
-			remember_active_name(state);
 		}
 		steam_shortcuts::sync();
 	}
@@ -606,26 +657,6 @@ namespace profiles
 	bool switching_blocked()
 	{
 		return overlay::busy(overlay::task_slot::foreground) || overlay::busy(overlay::task_slot::background);
-	}
-
-	namespace
-	{
-		// Runs the settings-change hooks once the new profile is active.
-		void apply_switched_config(const config::user_config& previous)
-		{
-			launcher::set_game_selection(config::info.last_game);
-			steam_shortcuts::sync();
-
-			// profiles can use a different Plutonium install folder
-			if (previous.plutonium_install_path != config::info.plutonium_install_path)
-			{
-				updater::pluto::start();
-			}
-
-			tools::queue_reconcile();
-			// installs, switches or removes DXVK for games whose branch or folder changed
-			dxvk::on_settings_saved();
-		}
 	}
 
 	void switch_to(const unsigned int id)
@@ -661,7 +692,6 @@ namespace profiles
 			state.migrated_pluto_files |= config::info.migrated_pluto_files;
 			settings.migrated_pluto_files = state.migrated_pluto_files;
 			write_index(state);
-			remember_active_name(state);
 			config::info = std::move(settings);
 			loaded_profile = id;
 			can_save_snapshot = true;

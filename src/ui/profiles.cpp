@@ -365,8 +365,7 @@ namespace profiles_ui
 			auto message_y = control_y + control_height + popup::padding * 0.5f + message_height * 0.5f;
 			for (const auto& [text, color] : messages)
 			{
-				draw::text_centered_y(fonts::font_type::regular, 13.0f, x, message_y, color,
-					popup::fit_text(fonts::font_type::regular, 13.0f, text, right - x));
+				popup::message(x, message_y, right - x, color, text);
 				message_y += message_height;
 			}
 		}

@@ -455,7 +455,7 @@ namespace utils::steam
 		}
 
 		std::error_code error;
-		auto path = std::filesystem::path(std::u8string(home.begin(), home.end()));
+		auto path = io::path_from_utf8(home);
 		if (path.is_absolute() && std::filesystem::is_directory(path, error))
 		{
 			return path;

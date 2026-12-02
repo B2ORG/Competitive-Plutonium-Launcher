@@ -77,7 +77,8 @@ namespace config
 			l->first_start_ = true;
 		}
 
-		if (profiles::load(valid))
+		// launcher-config.json is written once the first-start name prompt is answered
+		if (profiles::load(valid, !l->first_start_ || l->headless_))
 		{
 			return true;
 		}

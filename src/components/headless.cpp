@@ -50,9 +50,28 @@ namespace headless
 			current_phase.clear();
 		}
 
+		// stderr can be redirected to a file or a pipe without a console window to show it
 		bool has_console()
 		{
-			return output && output != INVALID_HANDLE_VALUE;
+			DWORD mode;
+			return output && output != INVALID_HANDLE_VALUE && GetConsoleMode(output, &mode);
+		}
+
+		// Warnings that don't stop the launch. A Steam start without a console shows them in one dialog.
+		void show_warnings(const std::string& warnings)
+		{
+			message(warnings);
+			if (!has_console())
+			{
+				MessageBoxW(nullptr, utils::string::from_utf8(warnings).c_str(), L"Competitive Plutonium Launcher",
+					MB_OK | MB_ICONWARNING);
+			}
+		}
+
+		std::string install_folder_problem(const char* error)
+		{
+			return std::format("The Plutonium install folder \"{}\" can't be used. {} Open the launcher to change it.",
+				utils::io::path_to_utf8(utils::plutonium::get_install_path()), error);
 		}
 
 		// Steam starts shortcuts without a console, so errors that stop the launch need a dialog there.
@@ -173,7 +192,7 @@ namespace headless
 
 			if (const auto* error = utils::plutonium::install_path_error())
 			{
-				return fail(error);
+				return fail(install_folder_problem(error));
 			}
 
 			// a self update replaced this exe, so the link has to follow the new file
@@ -195,8 +214,7 @@ namespace headless
 					{
 						throw std::runtime_error(std::format("Set the {} game folder in profile {}.", game->name, *args.profile));
 					}
-					settings.install_path = profiles::save_detected_game_folder(*args.profile, game->id,
-						{ detected.begin(), detected.end() });
+					settings.install_path = profiles::save_detected_game_folder(*args.profile, game->id, detected);
 				}
 			}
 
@@ -229,7 +247,7 @@ namespace headless
 
 			if (const auto* error = utils::plutonium::install_path_error())
 			{
-				return fail(error);
+				return fail(install_folder_problem(error));
 			}
 
 			if (game && !bootstrapper::can_launch(*game))
@@ -242,26 +260,21 @@ namespace headless
 				message("Could not update Plutonium, continuing with the installed version.");
 			}
 
+			std::string warnings;
 			if (game)
 			{
-				const auto warning = dxvk::sync(config::get_game_settings(game->id),
-					l->online_, progress);
-				if (!warning.empty())
-				{
-					message(warning);
-				}
+				warnings = dxvk::sync(config::get_game_settings(game->id), l->online_, progress);
 			}
 
 			const auto tool_warnings = tools::reconcile(config::info, l->online_, progress,
 				game && config::info.auto_patch_updates ? game->id : std::string{});
 			if (!tool_warnings.empty())
 			{
-				message(tool_warnings);
-				if (args.profile && !has_console())
-				{
-					MessageBoxW(nullptr, utils::string::from_utf8(tool_warnings).c_str(), L"Could not apply profile tools",
-						MB_OK | MB_ICONWARNING);
-				}
+				warnings += (warnings.empty() ? "" : "\n") + tool_warnings;
+			}
+			if (!warnings.empty())
+			{
+				show_warnings(warnings);
 			}
 
 			if (game)

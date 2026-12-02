@@ -59,4 +59,7 @@ namespace popup
 
 	// Shortens text with "..." to fit, keeping whole UTF-8 characters.
 	std::string fit_text(fonts::font_type font, float size, const std::string& text, float max_width);
+
+	// One line of footer text. When it doesn't fit, it's shortened and the full text shows on hover.
+	void message(float x, float center_y, float max_width, ImU32 color, const std::string& text);
 }

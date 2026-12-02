@@ -48,27 +48,37 @@ namespace settings
 				L"Settings", MB_OK | MB_ICONWARNING);
 		}
 
+		enum class new_install { not_empty, declined, failed, ready };
+
 		// An empty folder becomes a new install: the launcher downloads Plutonium into it.
-		bool prepare_empty_install_folder(const std::filesystem::path& folder)
+		new_install prepare_empty_install_folder(const std::filesystem::path& folder)
 		{
 			std::error_code error;
 			if (!folder.is_absolute() || !std::filesystem::is_directory(folder, error)
 				|| !std::filesystem::is_empty(folder, error) || error
 				|| utils::plutonium::same_install_path(folder, utils::plutonium::get_regular_install_path()))
 			{
-				return false;
+				return new_install::not_empty;
 			}
 
 			const auto question = std::format(L"Install Plutonium into this empty folder?\n\n{}", folder.native());
 			if (MessageBoxW(window::window_handle, question.c_str(), L"Plutonium Install Folder",
 				MB_YESNO | MB_ICONQUESTION) != IDYES)
 			{
-				return false;
+				return new_install::declined;
 			}
 
 			std::filesystem::create_directory(folder / "bin", error);
-			std::filesystem::create_directory(folder / "storage", error);
-			return !utils::plutonium::install_path_error(folder);
+			if (!error)
+			{
+				std::filesystem::create_directory(folder / "storage", error);
+			}
+			if (error || utils::plutonium::install_path_error(folder))
+			{
+				show_install_error("Could not create the bin and storage folders in it. Check that the folder is writable.");
+				return new_install::failed;
+			}
+			return new_install::ready;
 		}
 
 		void open_install_folder()
@@ -141,11 +151,17 @@ namespace settings
 				set_install_folder({});
 				return;
 			}
-			if (const auto* error = utils::plutonium::install_path_error(*folder);
-				error && !prepare_empty_install_folder(*folder))
+			if (const auto* error = utils::plutonium::install_path_error(*folder))
 			{
-				show_install_error(error);
-				return;
+				const auto prepared = prepare_empty_install_folder(*folder);
+				if (prepared == new_install::not_empty)
+				{
+					show_install_error(error);
+				}
+				if (prepared != new_install::ready)
+				{
+					return;
+				}
 			}
 			set_install_folder(utils::io::path_to_utf8(*folder));
 		}
@@ -391,12 +407,12 @@ namespace settings
 			popup::frame(popup_min, popup_max);
 
 			const auto footer_center = popup_max.y - footer_height * 0.5f;
+			constexpr auto restart_width = 140.0f;
 			if (show_shortcut_status)
 			{
-				draw::text_centered_y(fonts::font_type::regular, 13.0f, settings_min.x,
-					footer_center, popup::amber, shortcut_status);
+				const auto right = popup_max.x - popup::padding - (can_restart ? restart_width + 12.0f : 0.0f);
+				popup::message(settings_min.x, footer_center, right - settings_min.x, popup::amber, shortcut_status);
 			}
-			constexpr auto restart_width = 140.0f;
 			if (can_restart && popup::button("##restart_steam",
 				{ popup_max.x - popup::padding - restart_width, footer_center - control_height * 0.5f },
 				restart_width, "RESTART STEAM"))
@@ -609,7 +625,8 @@ namespace settings
 
 	void draw()
 	{
-		if (!open)
+		// a launch, update or DXVK change shows its progress instead, the popup comes back afterwards
+		if (!open || overlay::busy())
 		{
 			return;
 		}
