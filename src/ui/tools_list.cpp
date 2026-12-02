@@ -10,9 +10,7 @@ namespace tools_list
 {
 	namespace
 	{
-		constexpr auto panel_width = 360.0f;
 		constexpr auto panel_padding = 20.0f;
-		constexpr auto panel_margin = 50.0f;
 		constexpr auto panel_rounding = 8.0f;
 		constexpr auto header_height = 44.0f;
 
@@ -127,7 +125,7 @@ namespace tools_list
 		}
 	}
 
-	void draw(const ImVec2 origin, const ImVec2 size)
+	void draw(const ImVec2 pos, const float height)
 	{
 		const auto game = launcher::get()->current_game_;
 		if (!game)
@@ -152,9 +150,8 @@ namespace tools_list
 
 		const auto rows_height = row_height * static_cast<float>(tools.size());
 
-		// panel can't be taller than the window (minus margins)
 		const auto max_view_height = std::max(row_height,
-			size.y - panel_margin * 2.0f - header_height - panel_padding * 0.5f);
+			height - header_height - panel_padding * 0.5f);
 		const auto view_height = std::min(rows_height, max_view_height);
 		const auto max_scroll = std::max(0.0f, rows_height - view_height);
 		const auto scrollable = max_scroll > 0.0f;
@@ -162,7 +159,7 @@ namespace tools_list
 		const auto content_width = panel_width - panel_padding * 2.0f
 			- (scrollable ? scrollbar_width + scrollbar_gap : 0.0f);
 
-		const ImVec2 min{ origin.x + size.x - panel_margin - panel_width, origin.y + panel_margin };
+		const auto min = pos;
 		const ImVec2 max{ min.x + panel_width, min.y + header_height + view_height + panel_padding * 0.5f };
 
 		const ImVec2 rows_min{ min.x, min.y + header_height };
