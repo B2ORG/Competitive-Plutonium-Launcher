@@ -36,9 +36,11 @@ namespace settings
 	class directory_setting final : public setting
 	{
 	public:
+		// reset, when given, shows a RESET button next to BROWSE while the value is set.
 		directory_setting(const std::string name, const std::string description, std::string* var,
-			std::function<void()> browse = {}, std::string empty_label = "Not set")
-			: setting(name, description), var_(var), browse_(std::move(browse)), empty_label_(std::move(empty_label))
+			std::function<void()> browse = {}, std::string empty_label = "Not set", std::function<void()> reset = {})
+			: setting(name, description), var_(var), browse_(std::move(browse)), empty_label_(std::move(empty_label)),
+			reset_(std::move(reset))
 		{
 		}
 
@@ -50,6 +52,7 @@ namespace settings
 	private:
 		std::function<void()> browse_;
 		std::string empty_label_;
+		std::function<void()> reset_;
 	};
 
 	class text_setting final : public setting

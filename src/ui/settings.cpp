@@ -202,10 +202,9 @@ namespace settings
 				"Next time you start the launcher, it will open the debug console", &config::info.show_debug_console);
 
 			auto* install_folder = new directory_setting("Plutonium Install Folder", {},
-				&config::info.plutonium_install_path, browse_install_folder, "Default");
+				&config::info.plutonium_install_path, browse_install_folder, "Default", reset_install_folder);
 
 			auto* open_folder = new button_setting("Open Install Folder", {}, "OPEN", open_install_folder);
-			auto* reset_folder = new button_setting("Use Default Folder", {}, "RESET", reset_install_folder);
 
 			// TODO: remove this after a bit of time.
 			auto* manual_migrate = new button_setting("Copy Plutonium Configs",
@@ -222,7 +221,7 @@ namespace settings
 			});
 
 			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
-				install_folder, open_folder, reset_folder, manual_migrate, debug_console } };
+				install_folder, open_folder, manual_migrate, debug_console } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
@@ -480,24 +479,32 @@ namespace settings
 
 	void directory_setting::draw(const ImVec2 pos)
 	{
-		// browse button
 		constexpr auto browse_width = 90.0f;
+		constexpr auto reset_width = 64.0f;
 		constexpr auto gap = 8.0f;
-		constexpr auto field_width = control_width - browse_width - gap;
+
+		const auto empty = (*this->var_).empty();
+		const auto show_reset = this->reset_ && !empty;
+		const auto field_width = control_width - browse_width - gap - (show_reset ? reset_width + gap : 0.0f);
 
 		const ImVec2 field_max{ pos.x + field_width, pos.y + control_height };
 		const auto field_color = IM_COL32(255, 255, 255, 15);
 		draw::rect_filled(pos, field_max, field_color, control_rounding);
 
-		const auto empty = (*this->var_).empty();
 		const auto shown = empty ? this->empty_label_ : safe_draw_path(*this->var_, 15.0f, field_width - 20.0f);
 
 		draw::text_centered_y(fonts::font_type::regular, 15.0f,
 			pos.x + 10.0f, pos.y + control_height * 0.5f,
 			empty ? IM_COL32(150, 150, 150, 255) : IM_COL32_WHITE, shown);
 
+		if (show_reset && draw_button("##reset", { field_max.x + gap, pos.y }, reset_width, "RESET"))
+		{
+			this->reset_();
+			return;
+		}
+
 		// browse button
-		if (draw_button("##browse", { field_max.x + gap, pos.y }, browse_width, "BROWSE"))
+		if (draw_button("##browse", { pos.x + control_width - browse_width, pos.y }, browse_width, "BROWSE"))
 		{
 			if (this->browse_)
 			{
