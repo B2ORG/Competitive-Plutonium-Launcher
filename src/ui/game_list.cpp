@@ -122,7 +122,7 @@ namespace game_list
 
 			draw::text(fonts::font_type::regular, font_size, pos, IM_COL32(150, 150, 150, 255), text);
 
-			if (ImGui::IsMouseHoveringRect(pos, { pos.x + size.x, pos.y + size.y }))
+			if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, { pos.x + size.x, pos.y + size.y }))
 			{
 				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
 				ImGui::SetTooltip("Plutonium core revision");

@@ -159,7 +159,12 @@ namespace bootstrapper
 			return false;
 		}
 
-		const auto bin = base / "bin";
+		return has_client(base);
+	}
+
+	bool has_client(const std::filesystem::path& install_path)
+	{
+		const auto bin = install_path / "bin";
 		return has_content(bin / ORIGINAL_BOOTSTRAPPER_NAME)
 			|| std::ranges::any_of(launcher::get()->get_supported_games(), [&](const auto* supported)
 		{

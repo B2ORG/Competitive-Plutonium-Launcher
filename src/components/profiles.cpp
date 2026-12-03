@@ -412,13 +412,17 @@ namespace profiles
 			{
 				index state;
 				// ids from a lost store stay used, their Steam shortcuts may still exist
-				if (index backup; read_json(state_backup_path(), backup))
+				index backup;
+				const auto has_backup = read_json(state_backup_path(), backup);
+				if (has_backup)
 				{
 					state.next_id = std::max(state.next_id, backup.next_id);
 				}
 				tools::migrate_selection(config::info);
 				state.active = add_profile(state, "Default");
-				state.legacy_shortcuts_profile = state.active;
+				// the unnumbered shortcut files keep belonging to the lost profile
+				state.legacy_shortcuts_profile = has_backup && backup.legacy_shortcuts_profile
+					&& backup.legacy_shortcuts_profile < state.next_id ? backup.legacy_shortcuts_profile : state.active;
 				state.migrated_pluto_files = config::info.migrated_pluto_files;
 				write_index(state);
 				loaded_profile = state.active;

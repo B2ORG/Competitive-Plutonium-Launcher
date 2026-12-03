@@ -548,19 +548,32 @@ namespace tools
 			return true;
 		}
 
+		// cached downloads that can stand in for a tool offline, best first
+		std::array<std::string, 2> cache_candidates(const tool& t)
+		{
+			return { utils::io::read_file(remembered_hash_path(t)), t.hash };
+		}
+
 		// Whether obtain() has a cached download to fall back on. Existence only, obtain() verifies it.
 		bool has_cached_copy(const tool& t)
 		{
-			std::error_code ec;
-			const auto remembered = utils::io::read_file(remembered_hash_path(t));
-			return (valid_hash(remembered) && std::filesystem::is_regular_file(cache_directory() / remembered, ec))
-				|| (valid_hash(t.hash) && std::filesystem::is_regular_file(cache_directory() / t.hash, ec));
+			return std::ranges::any_of(cache_candidates(t), [](const std::string& hash)
+			{
+				std::error_code ec;
+				return valid_hash(hash) && std::filesystem::is_regular_file(cache_directory() / hash, ec);
+			});
 		}
 
 		std::filesystem::path offline_file(const tool& t)
 		{
-			auto file = cached_file(utils::io::read_file(remembered_hash_path(t)));
-			return file.empty() ? cached_file(t.hash) : file;
+			for (const auto& hash : cache_candidates(t))
+			{
+				if (auto file = cached_file(hash); !file.empty())
+				{
+					return file;
+				}
+			}
+			return {};
 		}
 
 		void obtain(const tool& t, const std::optional<remote_info>& remote,
@@ -931,9 +944,13 @@ namespace tools
 				return std::ranges::any_of(registered_tools, [&](const tool& t)
 				{
 					std::error_code ec;
-					const auto wanted = std::ranges::find(desired, &t) != desired.end();
-					const auto present = is_installed(t, root) || std::filesystem::exists(root / t.install_path, ec);
-					return wanted != present;
+					if (std::ranges::find(desired, &t) != desired.end())
+					{
+						return !is_installed(t, root);
+					}
+					// anything the removal pass would delete, the archive's extracted files included
+					return std::filesystem::exists(root / t.install_path, ec)
+						|| (is_archive(t) && std::filesystem::exists(get_manifest_path(t, root), ec));
 				});
 			}
 			catch (const std::exception&)

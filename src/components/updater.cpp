@@ -564,6 +564,11 @@ namespace updater
 							utils::plutonium::require_install_path();
 							recover_install(base, transaction);
 						}
+						else if (!bootstrapper::has_client(base))
+						{
+							// a new install folder: nothing to start until Plutonium is downloaded
+							throw std::runtime_error("Plutonium is not downloaded yet");
+						}
 					}
 					catch (...)
 					{

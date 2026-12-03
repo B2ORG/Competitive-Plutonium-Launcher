@@ -593,7 +593,7 @@ namespace dxvk
 		// Removes owned DLLs outside the folder this profile uses, and from that folder too when
 		// the profile has no DXVK. The profile's own folder always follows its own choice.
 		void clean_previous_folders(game_state& state, const std::string& game_id, const std::string& current_folder,
-			const bool keep_current)
+			const bool keep_current, const std::unordered_set<std::string>& set_aside)
 		{
 			std::unordered_set<std::string> folders;
 			for (const auto& item : state.files)
@@ -630,15 +630,26 @@ namespace dxvk
 					erase_dll(file);
 					printf("dxvk: removed launcher-installed d3d9.dll from %s\n", folder.c_str());
 				}
-				std::erase_if(state.files, [&](const installed_dll& item) { return item.folder == folder; });
+				std::erase_if(state.files, [&](const installed_dll& item)
+				{
+					return item.folder == folder && !set_aside.contains(item.file_id);
+				});
 			}
 		}
 
-		// A replacement interrupted by a crash, or an old DLL the game still had loaded, leaves the
-		// previous d3d9.dll set aside. It goes back when the folder has none, otherwise it's removed.
-		// Only DLLs this launcher installed are touched.
-		void recover_previous_dll(game_state& state, const std::filesystem::path& directory)
+		struct set_aside_dlls
 		{
+			// ownership records of set-aside DLLs that are still there, they stay recorded
+			std::unordered_set<std::string> kept;
+			bool changed = false;
+		};
+
+		// A replacement interrupted by a crash, or an old DLL the game still had loaded, leaves the
+		// previous d3d9.dll set aside. It goes back when the folder has none, and is removed once a
+		// d3d9.dll is in place. Only DLLs this launcher installed are touched; when in doubt, it stays.
+		set_aside_dlls recover_previous_dll(game_state& state, const std::filesystem::path& directory)
+		{
+			set_aside_dlls result;
 			std::vector<std::filesystem::path> leftovers;
 			std::error_code ec;
 			for (const auto& entry : std::filesystem::directory_iterator(directory, ec))
@@ -652,26 +663,48 @@ namespace dxvk
 
 			for (const auto& path : leftovers)
 			{
+				std::string id;
 				try
 				{
 					auto file = open_dll(path);
-					if (!find_owner(state, {}, file))
+					const auto* owner = find_owner(state, {}, file);
+					if (!owner)
 					{
 						continue;
 					}
-					if (!std::filesystem::exists(directory / dll_name, ec) && !ec
-						&& rename_file(file, directory / dll_name, false))
+					id = owner->file_id;
+
+					const auto target_exists = std::filesystem::exists(directory / dll_name, ec);
+					if (ec)
 					{
+						result.kept.insert(id);
+						continue;
+					}
+					if (!target_exists)
+					{
+						if (!rename_file(file, directory / dll_name, false))
+						{
+							result.kept.insert(id);
+							continue;
+						}
 						printf("dxvk: put back the previous d3d9.dll in %s\n", utils::io::path_to_utf8(directory).c_str());
 						continue;
 					}
+
 					erase_dll(file);
+					std::erase_if(state.files, [&](const installed_dll& item) { return item.file_id == id; });
+					result.changed = true;
 				}
 				catch (const std::exception& e)
 				{
+					if (!id.empty())
+					{
+						result.kept.insert(id);
+					}
 					printf("dxvk: could not clean up %s: %s\n", utils::io::path_to_utf8(path).c_str(), e.what());
 				}
 			}
+			return result;
 		}
 
 		std::filesystem::path get_state_path(const std::string& game_id)
@@ -715,10 +748,7 @@ namespace dxvk
 			}
 
 			const auto folder = utils::io::path_to_utf8(directory);
-			if (!directory.empty())
-			{
-				recover_previous_dll(state, directory);
-			}
+			const auto set_aside = directory.empty() ? set_aside_dlls{} : recover_previous_dll(state, directory);
 			auto existing = directory.empty() ? file_handle{} : open_dll(directory / dll_name);
 			const auto matched = find_owner(state, {}, existing);
 			const auto relocated = matched && matched->folder != folder;
@@ -734,8 +764,8 @@ namespace dxvk
 			}
 
 			const auto before = state.files.size();
-			clean_previous_folders(state, settings.id, folder, enabled);
-			if (relocated || state.files.size() != before)
+			clean_previous_folders(state, settings.id, folder, enabled, set_aside.kept);
+			if (set_aside.changed || relocated || state.files.size() != before)
 			{
 				save_state(state_path, state);
 			}
@@ -807,7 +837,7 @@ namespace dxvk
 			// Persist both identities before changing the game folder. A retry can recognize either DLL.
 			std::erase_if(state.files, [&](const installed_dll& item)
 			{
-				return item.folder == folder && item.file_id != old_id;
+				return item.folder == folder && item.file_id != old_id && !set_aside.kept.contains(item.file_id);
 			});
 			state.files.push_back({ folder, version.tag, sha256(dll), file_id(file_info(stage)) });
 			save_state(state_path, state);
@@ -835,11 +865,14 @@ namespace dxvk
 				throw;
 			}
 			installed = true;
+			// a game that's running keeps the old DLL loaded; its record stays so a later sync removes it
+			auto old_removed = !existing;
 			if (existing)
 			{
 				try
 				{
 					erase_dll(existing);
+					old_removed = true;
 				}
 				catch (const std::exception& e)
 				{
@@ -857,7 +890,9 @@ namespace dxvk
 				const auto previous_end = state.files.end() - 1;
 				const auto previous = std::remove_if(state.files.begin(), previous_end, [&](const installed_dll& item)
 				{
-					return item.folder == folder;
+					const auto still_set_aside = (item.file_id == old_id && !old_removed)
+						|| set_aside.kept.contains(item.file_id);
+					return item.folder == folder && !still_set_aside;
 				});
 				state.files.erase(previous, previous_end);
 				save_state(state_path, state);
