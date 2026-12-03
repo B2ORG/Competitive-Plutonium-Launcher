@@ -548,7 +548,10 @@ namespace updater
 						progress("Checking for an interrupted Plutonium update...", -1.0f);
 						recover_install(base, transaction);
 
-						const bool check_updates = launcher::get()->online_;
+						// A folder without the client can only be filled online. The startup check may be
+						// stale (RETRY UPDATE after reconnecting), so look again before giving up.
+						const bool check_updates = launcher::get()->online_
+							|| (!bootstrapper::has_client(base) && utils::http::has_internet_connection());
 						if (check_updates)
 						{
 							try

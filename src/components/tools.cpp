@@ -523,9 +523,15 @@ namespace tools
 		{
 			const auto file = root / t.install_path;
 			const auto kept = kept_file_path(t, root);
+			std::error_code ec;
+			if (std::filesystem::exists(kept, ec))
+			{
+				// never replace an edited copy kept earlier, the tool stays installed instead
+				throw std::runtime_error(std::format("another edited copy is already kept in {}",
+					utils::io::path_to_utf8(kept.parent_path())));
+			}
 			std::filesystem::create_directories(kept.parent_path());
-			if (!MoveFileExW(file.c_str(), kept.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED
-				| MOVEFILE_WRITE_THROUGH))
+			if (!MoveFileExW(file.c_str(), kept.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
 			{
 				throw std::system_error(GetLastError(), std::system_category(), "Could not keep the tool file");
 			}
