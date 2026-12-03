@@ -7,8 +7,9 @@ namespace config
 		std::string id, install_path, additional_args;
 		bool compatibility_mode = false;
 		bool steam_shortcut = false;
+		std::string dxvk_branch; // empty = none, otherwise "3.x" or "1.x"
 
-		JS_OBJ(id, install_path, additional_args, compatibility_mode, steam_shortcut);
+		JS_OBJ(id, install_path, additional_args, compatibility_mode, steam_shortcut, dxvk_branch);
 	};
 
 	struct user_config

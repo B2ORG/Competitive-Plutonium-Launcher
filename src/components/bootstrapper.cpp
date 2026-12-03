@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "bootstrapper.hpp"
+#include "dxvk.hpp"
 #include "updater.hpp"
 #include "tools.hpp"
 #include "window.hpp"
@@ -206,6 +207,12 @@ namespace bootstrapper
 				else
 				{
 					printf("bootstrapper: launcher is OFFLINE, skipping tool updates\n");
+				}
+
+				const auto dxvk_warning = dxvk::sync(settings, online, progress, false);
+				if (!dxvk_warning.empty() && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
+				{
+					return;
 				}
 
 				if (!progress(std::format("Starting {}...", name), -1.0f))

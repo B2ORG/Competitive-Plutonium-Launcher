@@ -6,9 +6,11 @@
 #include "components/window.hpp"
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
+#include "components/dxvk.hpp"
 
 #include <utils/dialog.hpp>
 #include <utils/plutonium.hpp>
+#include <utils/steam_shortcut_store.hpp>
 #include <utils/imgui/draw.hpp>
 
 namespace settings
@@ -84,6 +86,7 @@ namespace settings
 
 			config::save();
 			steam_shortcuts::sync();
+			dxvk::on_settings_saved();
 			change_made = false;
 		}
 
@@ -141,7 +144,18 @@ namespace settings
 			auto* steam_shortcut = new toggle_setting("Steam shortcut",
 				"Add this game to your Steam library", &info.steam_shortcut);
 
-			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut } };
+			const auto wine = utils::steam::under_wine();
+			std::vector<choice_setting::option> dxvk_options{ { "None", {} } };
+			for (const auto branch : dxvk::branches)
+			{
+				dxvk_options.push_back({ std::string{ branch }, std::string{ branch } });
+			}
+
+			auto* dxvk = new choice_setting("DXVK (Vulkan)",
+				wine ? "Wine or Proton manages DXVK in its prefix" : "Use 1.x for GPUs without Vulkan 1.3",
+				std::move(dxvk_options), wine ? nullptr : &info.dxvk_branch);
+
+			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut, dxvk } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)
@@ -416,6 +430,63 @@ namespace settings
 		{
 			this->on_click_();
 		}
+	}
+
+	void choice_setting::draw(const ImVec2 pos)
+	{
+		const auto enabled = this->var_ != nullptr;
+		const auto current = enabled
+			? std::ranges::find(this->options_, *this->var_, &option::value)
+			: this->options_.end();
+		const auto preview = current != this->options_.end() ? current->label : std::string{ "Unavailable" };
+
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, control_rounding);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
+		ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, control_rounding);
+		ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+
+		const auto field_color = IM_COL32(255, 255, 255, 15);
+		const auto field_hover_color = IM_COL32(255, 255, 255, 30);
+
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, field_color);
+		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, field_hover_color);
+		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, field_hover_color);
+		ImGui::PushStyleColor(ImGuiCol_Button, field_color);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, field_hover_color);
+		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
+		ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(17, 24, 38, 255));
+		ImGui::PushStyleColor(ImGuiCol_Header, IM_COL32(59, 130, 246, 200));
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(255, 255, 255, 30));
+		ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(255, 255, 255, 45));
+
+		ImGui::SetCursorScreenPos(pos);
+		ImGui::SetNextItemWidth(control_width);
+
+		ImGui::BeginDisabled(!enabled);
+		if (ImGui::BeginCombo("##choice", preview.c_str()))
+		{
+			for (const auto& entry : this->options_)
+			{
+				const auto selected = enabled && *this->var_ == entry.value;
+				if (ImGui::Selectable(entry.label.c_str(), selected) && !selected)
+				{
+					*this->var_ = entry.value;
+					change_made = true;
+				}
+
+				if (selected)
+				{
+					ImGui::SetItemDefaultFocus();
+				}
+			}
+
+			ImGui::EndCombo();
+		}
+		ImGui::EndDisabled();
+
+		ImGui::PopStyleColor(10);
+		ImGui::PopStyleVar(5);
 	}
 
 	void open_settings()

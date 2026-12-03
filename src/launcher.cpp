@@ -7,6 +7,7 @@
 #include "components/window.hpp"
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
+#include "components/dxvk.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
@@ -77,6 +78,12 @@ namespace launcher
 			}
 
 			steam_shortcuts::retry_pending();
+
+			// after the Plutonium update has started, so it gets the background slot first
+			if (!pluto_update_pending)
+			{
+				dxvk::run_queued();
+			}
 
 			const auto& io = ImGui::GetIO();
 
@@ -155,6 +162,7 @@ namespace launcher
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
 		steam_shortcuts::sync();
+		dxvk::queue_startup();
 
 		// copy over the player's configs
 		// TODO: remove this after a bit of time

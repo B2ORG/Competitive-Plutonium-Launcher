@@ -2,6 +2,7 @@
 
 #include "headless.hpp"
 #include "bootstrapper.hpp"
+#include "dxvk.hpp"
 #include "steam_shortcuts.hpp"
 #include "tools.hpp"
 #include "updater.hpp"
@@ -20,7 +21,7 @@ namespace headless
 		// print to the console of the batch file that started us
 		void attach_console()
 		{
-			if (!AttachConsole(ATTACH_PARENT_PROCESS))
+			if (!AttachConsole(ATTACH_PARENT_PROCESS) && GetLastError() != ERROR_ACCESS_DENIED)
 			{
 				return;
 			}
@@ -47,6 +48,12 @@ namespace headless
 			write(text + "\n");
 			current_line.clear();
 			current_phase.clear();
+		}
+
+		bool has_console()
+		{
+			DWORD mode{};
+			return GetConsoleMode(output, &mode) != FALSE;
 		}
 
 		// "Downloading Plutonium files (2/5) 40%" gets redrawn on its line until the phase changes
@@ -162,6 +169,17 @@ namespace headless
 
 		if (game)
 		{
+			const auto warning = dxvk::sync(config::get_game_settings(game->id),
+				l->online_, progress);
+			if (!warning.empty())
+			{
+				message(warning);
+				if (!has_console())
+				{
+					MessageBoxW(nullptr, utils::string::convert(warning).c_str(),
+						L"Competitive Plutonium Launcher", MB_OK | MB_ICONWARNING);
+				}
+			}
 			message(std::format("Starting {}...", game->name));
 		}
 
