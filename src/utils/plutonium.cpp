@@ -52,8 +52,7 @@ namespace utils::plutonium
 	std::filesystem::path get_install_path()
 	{
 		const auto& path = config::info.plutonium_install_path;
-		return path.empty() ? get_launcher_data_path()
-			: std::filesystem::path(std::u8string(path.begin(), path.end()));
+		return path.empty() ? get_launcher_data_path() : std::filesystem::path(string::from_utf8(path));
 	}
 
 	bool same_install_path(const std::filesystem::path& left, const std::filesystem::path& right)
@@ -80,7 +79,7 @@ namespace utils::plutonium
 		if (!std::filesystem::is_directory(path / "bin", error)
 			|| !std::filesystem::is_directory(path / "storage", error))
 		{
-			return "The Plutonium install folder must contain bin and storage folders.";
+			return "Choose an empty folder or an existing Plutonium install (with bin and storage folders).";
 		}
 		return nullptr;
 	}

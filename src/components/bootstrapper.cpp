@@ -49,31 +49,16 @@ namespace bootstrapper
 			}
 		}
 
-		std::wstring widen_launch_args(const std::string& args)
-		{
-			// Preserve the code page used by CreateProcessA for existing game settings.
-			const auto size = static_cast<int>(args.size());
-			std::wstring wide(MultiByteToWideChar(CP_ACP, 0, args.data(), size, nullptr, 0), L'\0');
-			if (!wide.empty())
-			{
-				MultiByteToWideChar(CP_ACP, 0, args.data(), size, wide.data(), static_cast<int>(wide.size()));
-			}
-			return wide;
-		}
-
 		bool launch(const std::filesystem::path& bootstrapper_path, const config::game_settings& settings,
 			const std::string& binary_name, const std::string& username)
 		{
 			const auto working_dir = utils::plutonium::get_install_path();
 
-			const auto args = std::format(
-				"{} \"{}\" -lan +name \"{}\" +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
-				binary_name,
-				settings.install_path,
-				username,
-				settings.additional_args
-			);
-			auto launch_cmd = std::format(L"\"{}\" {}", bootstrapper_path.native(), widen_launch_args(args));
+			auto launch_cmd = std::format(
+				L"\"{}\" {} \"{}\" -lan +name \"{}\" +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
+				bootstrapper_path.native(), utils::string::from_utf8(binary_name),
+				utils::string::from_utf8(settings.install_path), utils::string::from_utf8(username),
+				utils::string::from_utf8(settings.additional_args));
 
 			printf("Command: %ls\n", launch_cmd.c_str());
 
@@ -144,7 +129,12 @@ namespace bootstrapper
 			return false;
 		}
 
-		const auto bin = base / "bin";
+		return has_client(base);
+	}
+
+	bool has_client(const std::filesystem::path& install_path)
+	{
+		const auto bin = install_path / "bin";
 		return has_content(bin / ORIGINAL_BOOTSTRAPPER_NAME)
 			|| std::ranges::any_of(launcher::get()->get_supported_games(), [&](const auto* supported)
 		{
@@ -170,11 +160,11 @@ namespace bootstrapper
 				const auto steam_path =
 					library / "steamapps" / "common" / game->steam_folder_name;
 
-				printf("Steam folder: %s\n", steam_path.generic_string().c_str());
+				printf("Steam folder: %ls\n", steam_path.c_str());
 
 				if (utils::io::directory_exists(steam_path))
 				{
-					game_settings.install_path = steam_path.generic_string();
+					game_settings.install_path = utils::string::to_utf8(steam_path.generic_wstring());
 					config::save();
 					if (game_settings.steam_shortcut)
 					{

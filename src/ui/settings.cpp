@@ -53,9 +53,50 @@ namespace settings
 			return item.clicked;
 		}
 
-		void show_install_error(const char* message)
+		void show_install_error(const std::string_view message)
 		{
-			MessageBoxA(window::window_handle, message, "Plutonium Install Folder", MB_OK | MB_ICONWARNING);
+			MessageBoxW(window::window_handle, utils::string::from_utf8(message).c_str(),
+				L"Plutonium Install Folder", MB_OK | MB_ICONWARNING);
+		}
+
+		enum class new_install { not_empty, declined, failed, ready };
+
+		new_install prepare_empty_install_folder(const std::filesystem::path& folder)
+		{
+			std::error_code error;
+			if (!folder.is_absolute() || !std::filesystem::is_directory(folder, error)
+				|| !std::filesystem::is_empty(folder, error) || error
+				|| utils::plutonium::same_install_path(folder, utils::plutonium::get_regular_install_path()))
+			{
+				return new_install::not_empty;
+			}
+
+			const auto question = std::format(L"Install Plutonium into this empty folder?\n\n{}", folder.native());
+			if (MessageBoxW(window::window_handle, question.c_str(), L"Plutonium Install Folder",
+				MB_YESNO | MB_ICONQUESTION) != IDYES)
+			{
+				return new_install::declined;
+			}
+
+			const auto bin = folder / "bin";
+			const auto storage = folder / "storage";
+			const auto made_bin = std::filesystem::create_directory(bin, error);
+			const auto made_storage = !error && std::filesystem::create_directory(storage, error);
+			if (error || utils::plutonium::install_path_error(folder))
+			{
+				// Leave existing directories alone and remove only empty directories we just created.
+				if (made_storage)
+				{
+					std::filesystem::remove(storage, error);
+				}
+				if (made_bin)
+				{
+					std::filesystem::remove(bin, error);
+				}
+				show_install_error("Could not create the bin and storage folders in it. Check that the folder is writable.");
+				return new_install::failed;
+			}
+			return new_install::ready;
 		}
 
 		void open_install_folder()
@@ -108,26 +149,38 @@ namespace settings
 			updater::pluto::start();
 		}
 
+		void reset_install_folder();
+
 		void browse_install_folder()
 		{
 			if (!can_change_install_folder())
 			{
 				return;
 			}
-			const auto initial = utils::plutonium::install_path_error()
-				? utils::plutonium::get_launcher_data_path() : utils::plutonium::get_install_path();
-			const auto folder = utils::dialog::pick_folder_path(window::window_handle, L"Select Plutonium install folder", initial);
+			const auto folder = utils::dialog::pick_folder_path(window::window_handle, L"Select Plutonium install folder",
+				utils::plutonium::get_install_path());
 			if (!folder)
 			{
 				return;
 			}
-			if (const auto* error = utils::plutonium::install_path_error(*folder))
+			if (utils::plutonium::same_install_path(*folder, utils::plutonium::get_launcher_data_path()))
 			{
-				show_install_error(error);
+				reset_install_folder();
 				return;
 			}
-			const auto utf8 = folder->u8string();
-			set_install_folder({ utf8.begin(), utf8.end() });
+			if (const auto* error = utils::plutonium::install_path_error(*folder))
+			{
+				const auto prepared = prepare_empty_install_folder(*folder);
+				if (prepared == new_install::not_empty)
+				{
+					show_install_error(error);
+				}
+				if (prepared != new_install::ready)
+				{
+					return;
+				}
+			}
+			set_install_folder(utils::string::to_utf8(folder->native()));
 		}
 
 		void reset_install_folder()

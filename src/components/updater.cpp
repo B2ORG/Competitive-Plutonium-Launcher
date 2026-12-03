@@ -512,7 +512,10 @@ namespace updater
 						progress("Checking for an interrupted Plutonium update...", -1.0f);
 						recover_install(base, transaction);
 
-						const bool check_updates = launcher::get()->online_;
+						const auto has_client = bootstrapper::has_client(base);
+						// The startup check can be stale when the player retries after reconnecting.
+						const bool check_updates = launcher::get()->online_
+							|| (!has_client && utils::http::has_internet_connection());
 						if (check_updates)
 						{
 							try
@@ -527,6 +530,10 @@ namespace updater
 							}
 							utils::plutonium::require_install_path();
 							recover_install(base, transaction);
+						}
+						else if (!has_client)
+						{
+							throw std::runtime_error("Plutonium needs an internet connection to update");
 						}
 					}
 					catch (...)

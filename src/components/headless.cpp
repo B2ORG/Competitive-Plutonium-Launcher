@@ -31,13 +31,12 @@ namespace headless
 
 			output = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
 				nullptr, OPEN_EXISTING, 0, nullptr);
+		}
 
-			if (config::info.show_debug_console)
-			{
-				FILE* f;
-				freopen_s(&f, "CONOUT$", "w", stdout);
-				freopen_s(&f, "CONOUT$", "w", stderr);
-			}
+		bool has_console()
+		{
+			DWORD mode;
+			return GetConsoleMode(output, &mode);
 		}
 
 		void write(const std::string& text)
@@ -51,6 +50,30 @@ namespace headless
 			write(text + "\n");
 			current_line.clear();
 			current_phase.clear();
+		}
+
+		int fail(const std::string& text)
+		{
+			if (has_console())
+			{
+				message(text);
+				Sleep(5000);
+			}
+			else
+			{
+				MessageBoxW(nullptr, utils::string::from_utf8(text).c_str(), L"Competitive Plutonium Launcher",
+					MB_OK | MB_ICONERROR);
+			}
+			return 1;
+		}
+
+		std::string install_folder_problem(const char* error)
+		{
+			const auto& configured = config::info.plutonium_install_path;
+			const auto folder = configured.empty()
+				? utils::string::to_utf8(utils::plutonium::get_launcher_data_path().native()) : configured;
+			return std::format("The Plutonium install folder \"{}\" can't be used. {} Open the launcher to change it.",
+				folder, error);
 		}
 
 		// "Downloading Plutonium files (2/5) 40%" gets redrawn on its line until the phase changes
@@ -97,24 +120,28 @@ namespace headless
 		}
 	}
 
-	int run(const std::string& game_id)
+	int run(const std::string& game_id) try
 	{
 		auto* l = launcher::get();
 		l->headless_ = true;
+		attach_console();
 
 		if (!config::load())
 		{
 			config::save();
 		}
 
-		attach_console();
+		if (config::info.show_debug_console && has_console())
+		{
+			FILE* f;
+			freopen_s(&f, "CONOUT$", "w", stdout);
+			freopen_s(&f, "CONOUT$", "w", stderr);
+		}
 		overlay::set_listener(print_status);
 
 		if (const auto* error = utils::plutonium::install_path_error())
 		{
-			message(error);
-			Sleep(5000);
-			return 1;
+			return fail(install_folder_problem(error));
 		}
 
 		// A batch file generated before a folder change must not launch from the previous install.
@@ -124,9 +151,7 @@ namespace headless
 		if (read_error || (shortcut_folder
 			&& !utils::plutonium::same_install_path(shortcut_folder.get(), utils::plutonium::get_install_path())))
 		{
-			message("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
-			Sleep(5000);
-			return 1;
+			return fail("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
 		}
 
 		// a self update replaced this exe, so the link has to follow the new file
@@ -135,8 +160,7 @@ namespace headless
 		auto* const game = find_game(game_id);
 		if (!game_id.empty() && !game)
 		{
-			message(std::format("Unknown game \"{}\".", game_id));
-			return 1;
+			return fail(std::format("Unknown game \"{}\".", game_id));
 		}
 
 		const overlay::progress progress(overlay::task_slot::foreground);
@@ -168,9 +192,13 @@ namespace headless
 
 		if (const auto* error = utils::plutonium::install_path_error())
 		{
-			message(error);
-			Sleep(5000);
-			return 1;
+			return fail(install_folder_problem(error));
+		}
+
+		if (updater::pluto::failed() && !bootstrapper::has_client(utils::plutonium::get_install_path()))
+		{
+			return fail(install_folder_problem(l->online_ ? "The Plutonium client could not be downloaded."
+				: "Plutonium needs an internet connection to update."));
 		}
 
 		if (game && l->online_ && config::info.auto_patch_updates)
@@ -180,9 +208,7 @@ namespace headless
 
 		if (game && !bootstrapper::can_launch(*game))
 		{
-			message("Plutonium is not ready to start. Open the launcher to repair it.");
-			Sleep(5000);
-			return 1;
+			return fail("Plutonium is not ready to start. Open the launcher to repair it.");
 		}
 
 		if (updater::pluto::failed())
@@ -196,5 +222,9 @@ namespace headless
 		}
 
 		return 0;
+	}
+	catch (const std::exception& e)
+	{
+		return fail(e.what());
 	}
 }

@@ -131,7 +131,8 @@ namespace game_page
 			{
 				const auto status_y = buttons_y + button_height + 8.0f;
 				const auto status = path_error ? path_error : updater::pluto::needs_recovery()
-					? "Plutonium recovery incomplete" : "Plutonium update failed";
+					? "Plutonium recovery incomplete" : !launcher::get()->online_
+					? "Plutonium needs an internet connection to update" : "Plutonium update failed";
 				draw::text(fonts::font_type::regular, 16.0f, { x_pos, status_y },
 					IM_COL32(255, 190, 90, 255), status);
 
