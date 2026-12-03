@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "settings.hpp"
+#include "overlay.hpp"
 #include "title_bar.hpp"
 
 #include "components/window.hpp"
@@ -83,9 +84,14 @@ namespace settings
 				return;
 			}
 
-			config::save();
-			steam_shortcuts::sync();
 			change_made = false;
+			if (!config::save())
+			{
+				MessageBoxW(window::window_handle, L"Your settings could not be saved.", L"Settings", MB_OK | MB_ICONWARNING);
+				return;
+			}
+
+			steam_shortcuts::sync();
 		}
 
 		void close()
@@ -135,7 +141,7 @@ namespace settings
 				migrator::run();
 			});
 
-			return { "settings", "SETTINGS", { username, cinematic, auto_updates, close_on_launch,
+			return { "settings", "LAUNCHER SETTINGS", { username, cinematic, auto_updates, close_on_launch,
 				appdata, manual_migrate, debug_console } };
 		}
 
@@ -156,7 +162,8 @@ namespace settings
 			auto* steam_shortcut = new toggle_setting("Steam shortcut",
 				"Add this game to your Steam library", &info.steam_shortcut);
 
-			return { game.id, "GAME SETTINGS", { game_folder, compat_mode, additional_args, steam_shortcut } };
+			return { game.id, std::format("{} SETTINGS", utils::string::to_upper(game.name)),
+				{ game_folder, compat_mode, additional_args, steam_shortcut } };
 		}
 
 		void draw_label(const setting& s, const float x, const float mid_y)
@@ -444,23 +451,19 @@ namespace settings
 	void open_settings()
 	{
 		save_config();
-		auto next_page = get_settings_page();
-		next_page.title = "LAUNCHER SETTINGS";
-		show_page(std::move(next_page), "Applies to all games", IM_COL32_WHITE);
+		show_page(get_settings_page(), "Applies to all games", IM_COL32_WHITE);
 	}
 
 	void open_game_settings(const launcher::game& game)
 	{
 		save_config();
-		auto next_page = get_game_page(game);
-		next_page.title = std::format("{} SETTINGS", utils::string::to_upper(game.name));
 		// the title already names the game
-		show_page(std::move(next_page), {}, game.color);
+		show_page(get_game_page(game), {}, game.color);
 	}
 
 	void draw()
 	{
-		if (!open)
+		if (!open || overlay::busy())
 		{
 			return;
 		}
