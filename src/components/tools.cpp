@@ -507,7 +507,9 @@ namespace tools
 				folder = root.native();
 			}
 			std::ranges::transform(folder, folder.begin(), [](const wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-			const auto key = std::format("{:016x}", static_cast<std::uint64_t>(std::hash<std::wstring>{}(folder)));
+			// a defined hash, so the folder name stays the same across launcher builds
+			const auto utf8 = utils::string::to_utf8(folder);
+			const auto key = std::format("{:08x}", utils::crc32::from_data(utf8.data(), utf8.size()));
 			return profiles::data_directory() / "kept-tools" / key / t.id;
 		}
 
@@ -544,6 +546,15 @@ namespace tools
 				throw std::system_error(GetLastError(), std::system_category(), "Could not restore the kept tool file");
 			}
 			return true;
+		}
+
+		// Whether obtain() has a cached download to fall back on. Existence only, obtain() verifies it.
+		bool has_cached_copy(const tool& t)
+		{
+			std::error_code ec;
+			const auto remembered = utils::io::read_file(remembered_hash_path(t));
+			return (valid_hash(remembered) && std::filesystem::is_regular_file(cache_directory() / remembered, ec))
+				|| (valid_hash(t.hash) && std::filesystem::is_regular_file(cache_directory() / t.hash, ec));
 		}
 
 		std::filesystem::path offline_file(const tool& t)
@@ -1090,7 +1101,9 @@ namespace tools
 						}
 						catch (const std::exception& e)
 						{
+							// a download would replace the player's kept file, so leave the tool missing
 							warn(std::format("Could not restore {}", t->name), e.what());
+							continue;
 						}
 					}
 					const auto remote = online ? get_latest(*t) : std::nullopt;
@@ -1213,7 +1226,7 @@ namespace tools
 
 			if (!local.installed)
 			{
-				if (latest || has_kept_file(*local.def, root))
+				if (latest || has_kept_file(*local.def, root) || has_cached_copy(*local.def))
 				{
 					status = state::ready;
 				}
@@ -1268,8 +1281,10 @@ namespace tools
 		auto& selection = *config::info.wanted_tools;
 		const auto previous = selection;
 		const auto desired = desired_tools(selection);
-		const auto refresh = wanted && std::ranges::find(desired, &t) != desired.end() ? &t : nullptr;
-		if (wanted && !refresh)
+		const auto selected = wanted && std::ranges::find(desired, &t) != desired.end();
+		// RETRY on a missing tool installs it normally, so a kept file is restored first
+		const auto refresh = selected && is_installed(t, utils::plutonium::get_install_path()) ? &t : nullptr;
+		if (wanted && !selected)
 		{
 			for (const auto& other : registered_tools)
 			{

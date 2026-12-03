@@ -452,6 +452,14 @@ namespace profiles_ui
 
 	void draw()
 	{
+		// a recovered profile list asks the player to check the names, so show it once
+		static auto notice_shown = false;
+		if (!visible && !notice_shown && !profiles::load_notice().empty() && !overlay::busy())
+		{
+			notice_shown = true;
+			open();
+		}
+
 		if (!visible)
 		{
 			return;

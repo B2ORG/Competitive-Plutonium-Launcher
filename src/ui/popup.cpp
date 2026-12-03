@@ -212,13 +212,14 @@ namespace popup
 		constexpr auto size = 13.0f;
 		const auto shown = fit_text(fonts::font_type::regular, size, text, max_width);
 		draw::text_centered_y(fonts::font_type::regular, size, x, center_y, color, shown);
-		if (shown.size() == text.size())
+		if (shown == text)
 		{
 			return;
 		}
 
 		const auto shown_width = draw::text_size(fonts::font_type::regular, size, shown).x;
-		if (ImGui::IsMouseHoveringRect({ x, center_y - size }, { x + shown_width, center_y + size }))
+		if (ImGui::IsWindowHovered()
+			&& ImGui::IsMouseHoveringRect({ x, center_y - size * 0.5f }, { x + shown_width, center_y + size * 0.5f }))
 		{
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
 			ImGui::BeginTooltip();

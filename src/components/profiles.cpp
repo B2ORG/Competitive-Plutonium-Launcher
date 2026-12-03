@@ -114,10 +114,8 @@ namespace profiles
 			remember_active(state);
 		}
 
-		// state.json is unreadable: rebuild it from the profile files so the launcher isn't stuck.
-		// Names, the active profile and used ids come from the backup when it can be read, so a
-		// deleted profile's id (which a Steam shortcut may still use) is not given out again.
-		index rebuild_index()
+		// ids of the profile-N.json files that can be read, sorted
+		std::vector<unsigned int> readable_profile_ids()
 		{
 			std::vector<unsigned int> ids;
 			for (const auto& file : std::filesystem::directory_iterator(data_directory()))
@@ -138,12 +136,21 @@ namespace profiles
 					ids.push_back(id);
 				}
 			}
+			std::ranges::sort(ids);
+			return ids;
+		}
+
+		// state.json is unreadable or missing: rebuild it from the profile files so the launcher
+		// isn't stuck. Names, the active profile and used ids come from the backup when it can be
+		// read, so a deleted profile's id (which a Steam shortcut may still use) is not given out again.
+		index rebuild_index()
+		{
+			const auto ids = readable_profile_ids();
 			if (ids.empty())
 			{
 				throw std::runtime_error("The profile index could not be read and no profile could be recovered.");
 			}
 
-			std::ranges::sort(ids);
 			index backup;
 			const auto has_backup = read_json(state_backup_path(), backup);
 
@@ -400,9 +407,15 @@ namespace profiles
 		try
 		{
 			const auto lock = lock_store();
-			if (!std::filesystem::exists(state_path()))
+			// state.json can also go missing (a cleanup tool, antivirus) while the profiles are still there
+			if (!std::filesystem::exists(state_path()) && readable_profile_ids().empty())
 			{
 				index state;
+				// ids from a lost store stay used, their Steam shortcuts may still exist
+				if (index backup; read_json(state_backup_path(), backup))
+				{
+					state.next_id = std::max(state.next_id, backup.next_id);
+				}
 				tools::migrate_selection(config::info);
 				state.active = add_profile(state, "Default");
 				state.legacy_shortcuts_profile = state.active;
@@ -466,6 +479,7 @@ namespace profiles
 				const auto lock = lock_store();
 				auto state = read_index();
 				check_active(state);
+				remember_active(state);
 				if (!can_save_snapshot)
 				{
 					throw std::runtime_error("Could not recover the active settings. Switch to a readable profile before saving.");
@@ -525,6 +539,7 @@ namespace profiles
 		const auto lock = lock_store();
 		auto state = read_index();
 		check_active(state);
+		remember_active(state);
 		return state;
 	}
 

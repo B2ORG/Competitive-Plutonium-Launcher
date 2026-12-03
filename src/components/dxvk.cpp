@@ -438,16 +438,20 @@ namespace dxvk
 			return sha256(bytes) == candidate->hash ? &*candidate : nullptr;
 		}
 
-		file_handle create_stage(const std::filesystem::path& directory)
+		std::filesystem::path unique_path(const std::filesystem::path& directory, const std::string_view prefix)
 		{
 			GUID guid{};
 			if (FAILED(CoCreateGuid(&guid)))
 			{
 				throw std::runtime_error("Could not name the DXVK temporary file.");
 			}
-			const auto name = std::format(".launcher-dxvk-{}.tmp",
+			return directory / std::format("{}-{}.tmp", prefix,
 				hex(reinterpret_cast<const unsigned char*>(&guid), sizeof(guid)));
-			const auto path = directory / name;
+		}
+
+		file_handle create_stage(const std::filesystem::path& directory)
+		{
+			const auto path = unique_path(directory, ".launcher-dxvk");
 			const auto file = CreateFileW(path.c_str(), GENERIC_WRITE | DELETE, 0,
 				nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file == INVALID_HANDLE_VALUE)
@@ -510,7 +514,7 @@ namespace dxvk
 					return {};
 				}
 				// locked or no access: the records are fine, just not readable right now
-				throw file_error("Could not read DXVK's ownership records");
+				throw std::runtime_error("Could not read DXVK's ownership records.");
 			}
 			const std::string bytes{ std::istreambuf_iterator<char>(stream), {} };
 			stream.close();
@@ -630,6 +634,46 @@ namespace dxvk
 			}
 		}
 
+		// A replacement interrupted by a crash, or an old DLL the game still had loaded, leaves the
+		// previous d3d9.dll set aside. It goes back when the folder has none, otherwise it's removed.
+		// Only DLLs this launcher installed are touched.
+		void recover_previous_dll(game_state& state, const std::filesystem::path& directory)
+		{
+			std::vector<std::filesystem::path> leftovers;
+			std::error_code ec;
+			for (const auto& entry : std::filesystem::directory_iterator(directory, ec))
+			{
+				const auto name = entry.path().filename().native();
+				if (name.starts_with(L".launcher-dxvk-previous") && name.ends_with(L".tmp"))
+				{
+					leftovers.push_back(entry.path());
+				}
+			}
+
+			for (const auto& path : leftovers)
+			{
+				try
+				{
+					auto file = open_dll(path);
+					if (!find_owner(state, {}, file))
+					{
+						continue;
+					}
+					if (!std::filesystem::exists(directory / dll_name, ec) && !ec
+						&& rename_file(file, directory / dll_name, false))
+					{
+						printf("dxvk: put back the previous d3d9.dll in %s\n", utils::io::path_to_utf8(directory).c_str());
+						continue;
+					}
+					erase_dll(file);
+				}
+				catch (const std::exception& e)
+				{
+					printf("dxvk: could not clean up %s: %s\n", utils::io::path_to_utf8(path).c_str(), e.what());
+				}
+			}
+		}
+
 		std::filesystem::path get_state_path(const std::string& game_id)
 		{
 			return utils::plutonium::get_launcher_data_path() / std::format("launcher-dxvk-{}.json", game_id);
@@ -671,6 +715,10 @@ namespace dxvk
 			}
 
 			const auto folder = utils::io::path_to_utf8(directory);
+			if (!directory.empty())
+			{
+				recover_previous_dll(state, directory);
+			}
 			auto existing = directory.empty() ? file_handle{} : open_dll(directory / dll_name);
 			const auto matched = find_owner(state, {}, existing);
 			const auto relocated = matched && matched->folder != folder;
@@ -770,7 +818,7 @@ namespace dxvk
 
 			// The working DLL moves aside and is only deleted once the new one is in place.
 			const auto target = directory / dll_name;
-			if (existing && !rename_file(existing, directory / ".launcher-dxvk-previous.tmp", true))
+			if (existing && !rename_file(existing, unique_path(directory, ".launcher-dxvk-previous"), false))
 			{
 				throw file_error("Could not replace d3d9.dll in the game folder");
 			}

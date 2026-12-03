@@ -239,11 +239,9 @@ namespace game_page
 		const ImVec2 twitch_pos{ right - twitch_button_width(), bottom - twitch_button_height };
 		draw_twitch_button(twitch_pos, game->twitch_category_url);
 
-		if (launcher::get()->online_)
-		{
-			// the tools panel keeps its top right spot and stops above the twitch button
-			const ImVec2 tools_pos{ right - tools_list::panel_width, origin.y + padding };
-			tools_list::draw(tools_pos, twitch_pos.y - button_gap - tools_pos.y);
-		}
+		// Offline, installed tools can still be removed and kept or cached copies installed.
+		// The tools panel keeps its top right spot and stops above the twitch button.
+		const ImVec2 tools_pos{ right - tools_list::panel_width, origin.y + padding };
+		tools_list::draw(tools_pos, twitch_pos.y - button_gap - tools_pos.y);
 	}
 }

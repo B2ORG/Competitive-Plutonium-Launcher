@@ -49,7 +49,7 @@ namespace tools_list
 			const auto item = action_button.place(pos);
 			ImGui::EndDisabled();
 
-			// the custom button ignores ImGui's disabled state, so dim it here
+			// ImGui's disabled state only blocks input here, the colors are drawn by hand
 			const auto hovered = enabled && item.hovered;
 			auto color = hovered ? colors.hovered : colors.normal;
 			if (!enabled)

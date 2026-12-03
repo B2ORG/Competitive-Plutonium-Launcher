@@ -233,30 +233,22 @@ namespace utils::io
 			throw std::runtime_error(std::format("Could not open the lock for {}.", what));
 		}
 
+		// without a callback, LockFileEx itself waits
+		const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (waiting ? LOCKFILE_FAIL_IMMEDIATELY : 0);
 		OVERLAPPED range{};
-		if (waiting)
+		while (!LockFileEx(handle_, flags, 0, 1, 0, &range))
 		{
-			while (!LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &range))
+			const auto busy = waiting && GetLastError() == ERROR_LOCK_VIOLATION;
+			if (!busy || !waiting())
 			{
-				if (GetLastError() != ERROR_LOCK_VIOLATION)
+				CloseHandle(handle_);
+				if (busy)
 				{
-					CloseHandle(handle_);
-					throw std::runtime_error(std::format("Could not lock {}.", what));
-				}
-				if (!waiting())
-				{
-					CloseHandle(handle_);
 					throw cancelled();
 				}
-				Sleep(250);
+				throw std::runtime_error(std::format("Could not lock {}.", what));
 			}
-			return;
-		}
-
-		if (!LockFileEx(handle_, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &range))
-		{
-			CloseHandle(handle_);
-			throw std::runtime_error(std::format("Could not lock {}.", what));
+			Sleep(250);
 		}
 	}
 
