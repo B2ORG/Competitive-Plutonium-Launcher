@@ -22,6 +22,11 @@ namespace utils::string
 	std::string convert(const std::wstring& wstr);
 	std::wstring convert(const std::string& str);
 
+	// Settings hold text as UTF-8. Older versions saved some of it in the ANSI code page,
+	// so text that isn't valid UTF-8 is read that way instead.
+	std::wstring from_utf8(const std::string& text);
+	std::string to_utf8(std::wstring_view text);
+
 	std::string replace(std::string str, const std::string& from, const std::string& to);
 
 	void trim(std::string& str);

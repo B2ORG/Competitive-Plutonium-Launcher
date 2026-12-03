@@ -7,12 +7,16 @@
 #include "components/window.hpp"
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
+#include "components/dxvk.hpp"
+#include "components/tools.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
 #include "ui/game_list.hpp"
 #include "ui/game_page.hpp"
+#include "ui/name_prompt.hpp"
 #include "ui/settings.hpp"
+#include "ui/profiles.hpp"
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
@@ -28,7 +32,8 @@ namespace launcher
 			IDR_WAW_ICON,
 			IM_COL32(146, 196, 252, 255), // smurfs
 			"CoDWaW.exe",
-			"Call of Duty World at War"
+			"Call of Duty World at War",
+			L"https://www.twitch.tv/directory/category/call-of-duty-world-at-war"
 		},
 		new game
 		{
@@ -36,7 +41,8 @@ namespace launcher
 			IDR_BO1_ICON,
 			IM_COL32(59, 130, 246, 255), // doc hudson
 			"BlackOps.exe",
-			"Call of Duty Black Ops"
+			"Call of Duty Black Ops",
+			L"https://www.twitch.tv/directory/category/call-of-duty-black-ops"
 		},
 		new game
 		{
@@ -44,13 +50,15 @@ namespace launcher
 			IDR_BO2_ICON,
 			IM_COL32(249, 115, 22, 255), // garfield
 			"t6zm.exe",
-			"Call of Duty Black Ops II"
+			"Call of Duty Black Ops II",
+			L"https://www.twitch.tv/directory/category/call-of-duty-black-ops-ii"
 		},
 	};
 
 	namespace
 	{
 		bool pluto_update_pending = false;
+		bool name_prompt_pending = false;
 
 		void open_console()
 		{
@@ -78,6 +86,13 @@ namespace launcher
 
 			steam_shortcuts::retry_pending();
 
+			// after the Plutonium update has started, so it gets the background slot first
+			if (!pluto_update_pending)
+			{
+				tools::run_queued();
+				dxvk::run_queued();
+			}
+
 			const auto& io = ImGui::GetIO();
 
 			ImGui::SetNextWindowPos({ 0, 0 });
@@ -103,10 +118,18 @@ namespace launcher
 				{
 					if (!pluto_update_pending)
 					{
-						game_list::draw();
-						ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
-						game_page::draw();
-						settings::draw();
+						if (!name_prompt_pending)
+						{
+							game_list::draw();
+							ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
+							game_page::draw();
+							settings::draw();
+							profiles_ui::draw();
+						}
+						else if (!overlay::busy())
+						{
+							name_prompt_pending = !name_prompt::draw();
+						}
 					}
 					overlay::draw();
 				}
@@ -115,21 +138,12 @@ namespace launcher
 			ImGui::End();
 			ImGui::PopStyleVar(2);
 		}
+	}
 
-		void set_game_selection(const std::string& id)
-		{
-			for (const auto& game : supported_games)
-			{
-				if (game->id == id)
-				{
-					get()->current_game_ = game;
-					return;
-				}
-			}
-
-			// default to the first game
-			get()->current_game_ = supported_games.at(0);
-		}
+	void set_game_selection(const std::string& id)
+	{
+		const auto it = std::ranges::find(supported_games, id, &game::id);
+		get()->current_game_ = it == supported_games.end() ? supported_games.front() : *it;
 	}
 
 	std::vector<game*> launcher::get_supported_games()
@@ -144,6 +158,10 @@ namespace launcher
 			config::save();
 		}
 
+		auto username = config::info.username;
+		utils::string::trim(username);
+		name_prompt_pending = !this->headless_ && (this->first_start_ || username.empty());
+
 		if (config::info.show_debug_console)
 		{
 			open_console();
@@ -155,13 +173,14 @@ namespace launcher
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
 		steam_shortcuts::sync();
+		tools::queue_reconcile();
+		dxvk::queue_startup();
 
 		// copy over the player's configs
 		// TODO: remove this after a bit of time
 		if (!config::info.migrated_pluto_files)
 		{
-			migrator::run();
-			config::info.migrated_pluto_files = true;
+			config::info.migrated_pluto_files = migrator::run();
 		}
 
 		// setup the window
@@ -205,7 +224,11 @@ namespace launcher
 	void launcher::on_shutdown()
 	{
 		overlay::shutdown();
-		config::save();
+		// Leave the first-launch config unwritten until the prompt is answered.
+		if (!this->first_start_ || !name_prompt_pending)
+		{
+			config::save();
+		}
 		intro::shutdown();
 		window::destroy();
 	}

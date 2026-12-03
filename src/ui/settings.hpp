@@ -36,8 +36,11 @@ namespace settings
 	class directory_setting final : public setting
 	{
 	public:
-		directory_setting(const std::string name, const std::string description, std::string* var)
-			: setting(name, description), var_(var)
+		// reset, when given, shows a RESET button next to BROWSE while the value is set.
+		directory_setting(const std::string name, const std::string description, std::string* var,
+			std::function<void()> browse = {}, std::string empty_label = "Not set", std::function<void()> reset = {})
+			: setting(name, description), var_(var), browse_(std::move(browse)), empty_label_(std::move(empty_label)),
+			reset_(std::move(reset))
 		{
 		}
 
@@ -45,6 +48,11 @@ namespace settings
 
 	public:
 		std::string* var_;
+
+	private:
+		std::function<void()> browse_;
+		std::string empty_label_;
+		std::function<void()> reset_;
 	};
 
 	class text_setting final : public setting
@@ -77,6 +85,28 @@ namespace settings
 		std::function<void()> on_click_;
 	};
 
+	class choice_setting final : public setting
+	{
+	public:
+		struct option
+		{
+			std::string label, value;
+		};
+
+		// var == nullptr draws the control disabled.
+		choice_setting(const std::string name, const std::string description,
+			std::vector<option> options, std::string* var)
+			: setting(name, description), options_(std::move(options)), var_(var)
+		{
+		}
+
+		void draw(const ImVec2 pos) override;
+
+	private:
+		std::vector<option> options_;
+		std::string* var_;
+	};
+
 	struct settings_page
 	{
 		std::string id, title;
@@ -84,6 +114,8 @@ namespace settings
 	};
 
 	void open_settings();
+	void close_settings();
+	bool is_open();
 	void open_game_settings(const launcher::game& game);
 	void draw();
 }

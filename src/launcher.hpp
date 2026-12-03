@@ -9,6 +9,7 @@ namespace launcher
 		ImU32 color;
 		std::string vanilla_binary_name; // for compatibility mode
 		std::string steam_folder_name;
+		const std::wstring twitch_category_url;
 	};
 
 	enum class launch_state
@@ -38,4 +39,5 @@ namespace launcher
 	};
 
 	launcher* get();
+	void set_game_selection(const std::string& id);
 }

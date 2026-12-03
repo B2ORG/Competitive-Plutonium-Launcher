@@ -2,6 +2,8 @@
 
 #include "headless.hpp"
 #include "bootstrapper.hpp"
+#include "dxvk.hpp"
+#include "profiles.hpp"
 #include "steam_shortcuts.hpp"
 #include "tools.hpp"
 #include "updater.hpp"
@@ -9,6 +11,11 @@
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
+#include <utils/plutonium.hpp>
+#include <utils/string.hpp>
+
+#include <charconv>
+#include <optional>
 
 namespace headless
 {
@@ -20,20 +27,14 @@ namespace headless
 		// print to the console of the batch file that started us
 		void attach_console()
 		{
-			if (!AttachConsole(ATTACH_PARENT_PROCESS))
+			if (!AttachConsole(ATTACH_PARENT_PROCESS) && GetLastError() != ERROR_ACCESS_DENIED)
 			{
+				output = GetStdHandle(STD_ERROR_HANDLE);
 				return;
 			}
 
 			output = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
 				nullptr, OPEN_EXISTING, 0, nullptr);
-
-			if (config::info.show_debug_console)
-			{
-				FILE* f;
-				freopen_s(&f, "CONOUT$", "w", stdout);
-				freopen_s(&f, "CONOUT$", "w", stderr);
-			}
 		}
 
 		void write(const std::string& text)
@@ -47,6 +48,46 @@ namespace headless
 			write(text + "\n");
 			current_line.clear();
 			current_phase.clear();
+		}
+
+		// stderr can be redirected to a file or a pipe without a console window to show it
+		bool has_console()
+		{
+			DWORD mode;
+			return output && output != INVALID_HANDLE_VALUE && GetConsoleMode(output, &mode);
+		}
+
+		// Warnings that don't stop the launch. A Steam start without a console shows them in one dialog.
+		void show_warnings(const std::string& warnings)
+		{
+			message(warnings);
+			if (!has_console())
+			{
+				MessageBoxW(nullptr, utils::string::from_utf8(warnings).c_str(), L"Competitive Plutonium Launcher",
+					MB_OK | MB_ICONWARNING);
+			}
+		}
+
+		std::string install_folder_problem(const char* error)
+		{
+			return std::format("The Plutonium install folder \"{}\" can't be used. {} Open the launcher to change it.",
+				utils::io::path_to_utf8(utils::plutonium::get_install_path()), error);
+		}
+
+		// Steam starts shortcuts without a console, so errors that stop the launch need a dialog there.
+		int fail(const std::string& text)
+		{
+			message(text);
+			if (has_console())
+			{
+				Sleep(5000);
+			}
+			else
+			{
+				MessageBoxW(nullptr, utils::string::from_utf8(text).c_str(), L"Competitive Plutonium Launcher",
+					MB_OK | MB_ICONERROR);
+			}
+			return 1;
 		}
 
 		// "Downloading Plutonium files (2/5) 40%" gets redrawn on its line until the phase changes
@@ -91,80 +132,174 @@ namespace headless
 
 			return nullptr;
 		}
+
+		struct arguments
+		{
+			std::string game;
+			std::optional<unsigned int> profile;
+		};
+
+		arguments parse_arguments(const int argc, char* const argv[])
+		{
+			if (!argc)
+			{
+				return {};
+			}
+			const std::string_view game(argv[0]);
+			if (!game.empty() && !game.starts_with('-'))
+			{
+				if (argc == 1)
+				{
+					return { std::string(game), std::nullopt };
+				}
+				if (argc == 3 && std::string_view(argv[1]) == "--profile")
+				{
+					const std::string_view value(argv[2]);
+					unsigned int id = 0;
+					const auto end = value.data() + value.size();
+					const auto [ptr, error] = std::from_chars(value.data(), end, id);
+					if (error == std::errc{} && ptr == end && id)
+					{
+						return { std::string(game), id };
+					}
+				}
+			}
+			throw std::runtime_error("Usage: --headless [<game> [--profile <positive numeric ID>]]");
+		}
+
+		int run_game(const arguments& args)
+		{
+			auto* l = launcher::get();
+			l->headless_ = true;
+
+			if (args.profile)
+			{
+				// Load the requested snapshot only. The GUI's active profile and live copy stay untouched.
+				config::info = profiles::load_for_launch(*args.profile);
+			}
+			else if (!config::load())
+			{
+				config::save();
+			}
+
+			if (config::info.show_debug_console && has_console())
+			{
+				FILE* f;
+				freopen_s(&f, "CONOUT$", "w", stdout);
+				freopen_s(&f, "CONOUT$", "w", stderr);
+			}
+			overlay::set_listener(print_status);
+
+			if (const auto* error = utils::plutonium::install_path_error())
+			{
+				return fail(install_folder_problem(error));
+			}
+
+			// a self update replaced this exe, so the link has to follow the new file
+			steam_shortcuts::refresh_launcher_link();
+
+			auto* const game = find_game(args.game);
+			if (!args.game.empty() && !game)
+			{
+				return fail(std::format("Unknown game \"{}\".", args.game));
+			}
+
+			if (args.profile)
+			{
+				auto& settings = config::get_game_settings(game->id);
+				if (settings.install_path.empty())
+				{
+					const auto detected = utils::io::path_to_utf8(bootstrapper::find_game_folder(*game), true);
+					if (detected.empty())
+					{
+						throw std::runtime_error(std::format("Set the {} game folder in profile {}.", game->name, *args.profile));
+					}
+					settings.install_path = profiles::save_detected_game_folder(*args.profile, game->id, detected);
+				}
+			}
+
+			const overlay::progress progress(overlay::task_slot::foreground);
+			message("Checking for updates...");
+
+			l->online_ = utils::http::has_internet_connection();
+			if (!l->online_)
+			{
+				message("No internet connection, skipping updates.");
+			}
+
+		#ifndef DEBUG
+			if (l->online_)
+			{
+				try
+				{
+					// restarts headless when there's an update, and doesn't return
+					updater::self::run(progress);
+				}
+				catch (const std::exception& e)
+				{
+					message(std::format("Could not update the launcher: {}", e.what()));
+				}
+			}
+		#endif
+
+			// also recovers an interrupted update when offline
+			updater::pluto::start(true);
+
+			if (const auto* error = utils::plutonium::install_path_error())
+			{
+				return fail(install_folder_problem(error));
+			}
+
+			if (game && !bootstrapper::can_launch(*game))
+			{
+				return fail("Plutonium is not ready to start. Open the launcher to repair it.");
+			}
+
+			if (updater::pluto::failed())
+			{
+				message("Could not update Plutonium, continuing with the installed version.");
+			}
+
+			std::string warnings;
+			if (game)
+			{
+				warnings = dxvk::sync(config::get_game_settings(game->id), l->online_, progress);
+			}
+
+			const auto tool_warnings = tools::reconcile(config::info, l->online_, progress,
+				game && config::info.auto_patch_updates ? game->id : std::string{});
+			if (!tool_warnings.empty())
+			{
+				warnings += (warnings.empty() ? "" : "\n") + tool_warnings;
+			}
+			if (!warnings.empty())
+			{
+				show_warnings(warnings);
+			}
+
+			if (game)
+			{
+				message(std::format("Starting {}...", game->name));
+				if (args.profile)
+				{
+					return bootstrapper::run_shortcut(*game, config::get_game_settings(game->id));
+				}
+			}
+
+			return 0;
+		}
 	}
 
-	int run(const std::string& game_id)
+	int run(const int argc, char* const argv[])
 	{
-		auto* l = launcher::get();
-		l->headless_ = true;
-
-		if (!config::load())
-		{
-			config::save();
-		}
-
 		attach_console();
-		overlay::set_listener(print_status);
-
-		// a self update replaced this exe, so the link has to follow the new file
-		steam_shortcuts::refresh_launcher_link();
-
-		auto* const game = find_game(game_id);
-		if (!game_id.empty() && !game)
+		try
 		{
-			message(std::format("Unknown game \"{}\".", game_id));
-			return 1;
+			return run_game(parse_arguments(argc, argv));
 		}
-
-		const overlay::progress progress(overlay::task_slot::foreground);
-		message("Checking for updates...");
-
-		l->online_ = utils::http::has_internet_connection();
-		if (!l->online_)
+		catch (const std::exception& e)
 		{
-			message("No internet connection, skipping updates.");
+			return fail(e.what());
 		}
-
-	#ifndef DEBUG
-		if (l->online_)
-		{
-			try
-			{
-				// restarts headless when there's an update, and doesn't return
-				updater::self::run(progress);
-			}
-			catch (const std::exception& e)
-			{
-				message(std::format("Could not update the launcher: {}", e.what()));
-			}
-		}
-	#endif
-
-		// also recovers an interrupted update when offline
-		updater::pluto::start(true);
-
-		if (game && l->online_ && config::info.auto_patch_updates)
-		{
-			tools::check_tools_for_updates(game->id, progress);
-		}
-
-		if (game && !bootstrapper::can_launch(*game))
-		{
-			message("Plutonium is not ready to start. Open the launcher to repair it.");
-			Sleep(5000);
-			return 1;
-		}
-
-		if (updater::pluto::failed())
-		{
-			message("Could not update Plutonium, continuing with the installed version.");
-		}
-
-		if (game)
-		{
-			message(std::format("Starting {}...", game->name));
-		}
-
-		return 0;
 	}
 }

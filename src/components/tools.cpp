@@ -2,10 +2,13 @@
 
 #include "ui/overlay.hpp"
 #include "tools.hpp"
+#include "profiles.hpp"
+#include "updater.hpp"
 
 #include <utils/b2.hpp>
 #include <utils/zip.hpp>
 #include <utils/http.hpp>
+#include <utils/finally.hpp>
 #include <utils/crc32.hpp>
 #include <utils/plutonium.hpp>
 
@@ -116,11 +119,7 @@ namespace tools
 			return mutex;
 		}
 
-		std::mutex& get_download_mutex()
-		{
-			static std::mutex mutex;
-			return mutex;
-		}
+		bool reconcile_pending = false;
 
 		bool is_plugin(const tool& t)
 		{
@@ -160,28 +159,60 @@ namespace tools
 			return !compatible(a, b) && !compatible(b, a);
 		}
 
-		std::filesystem::path get_manifest_path(const tool& t)
+		std::vector<std::string>& selected_ids(config::tool_selections& selection, const std::string& game_id)
 		{
-			auto path = utils::plutonium::get_appdata_path() / t.install_path;
+			const auto game = std::ranges::find(selection, game_id, &config::tool_selection::game_id);
+			return game == selection.end() ? selection.emplace_back(config::tool_selection{ game_id, {} }).ids
+				: game->ids;
+		}
+
+		std::vector<const tool*> desired_tools(const config::tool_selections& selection)
+		{
+			std::vector<const tool*> result;
+			const auto add = [&](const tool& candidate)
+			{
+				if (std::ranges::find(result, &candidate) == result.end()
+					&& std::ranges::none_of(result, [&](const auto* other) { return conflicts(candidate, *other); }))
+				{
+					result.push_back(&candidate);
+				}
+			};
+
+			for (const auto& t : registered_tools)
+			{
+				const auto game = std::ranges::find(selection, t.game_id, &config::tool_selection::game_id);
+				if (game != selection.end() && std::ranges::find(game->ids, t.id) != game->ids.end())
+				{
+					add(t);
+				}
+			}
+			return result;
+		}
+
+		std::filesystem::path get_manifest_path(const tool& t, const std::filesystem::path& root)
+		{
+			auto path = root / t.install_path;
 			path += ".manifest";
 			return path;
 		}
 
 		bool is_safe_relative(const std::filesystem::path& path)
 		{
-			if (path.empty() || path.is_absolute() || path.has_root_name())
+			if (path.empty() || path.has_root_path() || path.native().find(L':') != std::wstring::npos
+				|| path.native().find(L'\0') != std::wstring::npos)
 			{
 				return false;
 			}
 
 			return std::ranges::none_of(path, [](const auto& part)
 			{
-				return part == "..";
+				return part == ".." || part == "." || part.empty();
 			});
 		}
 
 		void write_manifest(
 			const tool& t,
+			const std::filesystem::path& root,
 			const std::vector<std::filesystem::path>& files)
 		{
 			std::string contents;
@@ -192,16 +223,21 @@ namespace tools
 				contents += '\n';
 			}
 
-			if (!utils::io::write_file(get_manifest_path(t), contents))
+			if (!utils::io::write_file_atomically(get_manifest_path(t, root), contents))
 			{
 				throw std::runtime_error("Could not write tool manifest");
 			}
 		}
 
-		std::vector<std::filesystem::path> read_manifest(const tool& t)
+		std::vector<std::filesystem::path> read_manifest(const tool& t, const std::filesystem::path& root)
 		{
 			std::vector<std::filesystem::path> files;
-			const auto contents = utils::io::read_file(get_manifest_path(t));
+			const auto manifest = get_manifest_path(t, root);
+			std::string contents;
+			if (!utils::io::read_file(manifest, &contents) && std::filesystem::exists(manifest))
+			{
+				throw std::runtime_error("Could not read the tool archive manifest");
+			}
 
 			std::istringstream stream(contents);
 			std::string line;
@@ -219,100 +255,52 @@ namespace tools
 			return files;
 		}
 
-		void remove_extracted(const tool& t)
+		bool is_installed(const tool& t, const std::filesystem::path& root)
 		{
-			const auto root = utils::plutonium::get_appdata_path() / t.extract_path;
-
-			std::error_code ec;
-
-			for (const auto& rel : read_manifest(t))
-			{
-				const auto file = root / rel;
-				std::filesystem::remove(file, ec);
-
-				for (auto dir = file.parent_path();
-					dir != root && !dir.empty();
-					dir = dir.parent_path())
-				{
-					ec.clear();
-
-					if (!std::filesystem::remove(dir, ec) || ec)
-					{
-						break;
-					}
-				}
-			}
-
-			ec.clear();
-			std::filesystem::remove(get_manifest_path(t), ec);
-		}
-
-		void merge_directory(
-			const std::filesystem::path& staging,
-			const std::filesystem::path& target,
-			const std::vector<std::filesystem::path>& files)
-		{
-			for (const auto& rel : files)
-			{
-				const auto source = staging / rel;
-				const auto destination = target / rel;
-
-				std::filesystem::create_directories(destination.parent_path());
-
-				std::error_code ec;
-				std::filesystem::remove(destination, ec);
-
-				ec.clear();
-				std::filesystem::rename(source, destination, ec);
-
-				if (ec)
-				{
-					std::filesystem::copy_file(
-						source,
-						destination,
-						std::filesystem::copy_options::overwrite_existing);
-				}
-			}
-
-			std::error_code ec;
-			std::filesystem::remove_all(staging, ec);
-		}
-
-		bool is_installed(const tool& t)
-		{
-			const auto appdata = utils::plutonium::get_appdata_path();
-
-			if (!utils::io::file_exists(appdata / t.install_path))
+			if (!utils::io::file_exists(root / t.install_path))
 			{
 				return false;
 			}
+			if (!is_archive(t))
+			{
+				return true;
+			}
 
-			return !is_archive(t) ||
-				utils::io::file_exists(get_manifest_path(t));
+			try
+			{
+				const auto files = read_manifest(t, root);
+				return !files.empty() && std::ranges::all_of(files, [&](const auto& rel)
+				{
+					return utils::io::file_exists(root / t.extract_path / rel);
+				});
+			}
+			catch (const std::exception&)
+			{
+				return false;
+			}
 		}
 
-		void remove_tool(const tool& t)
+		void remove_file(const std::filesystem::path& path)
 		{
-			const auto appdata = utils::plutonium::get_appdata_path();
+			const auto attributes = GetFileAttributesW(path.c_str());
+			if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
+			{
+				throw std::runtime_error("A directory occupies the tool file path");
+			}
+			std::filesystem::remove(path);
+		}
 
+		void remove_tool(const tool& t, const std::filesystem::path& root)
+		{
 			if (is_archive(t))
 			{
-				remove_extracted(t);
-			}
-
-			std::error_code ec;
-			std::filesystem::remove(appdata / t.install_path, ec);
-		}
-
-		void remove_conflicts(const tool& installed)
-		{
-			for (const auto& other : registered_tools)
-			{
-				if (conflicts(installed, other))
+				for (const auto& rel : read_manifest(t, root))
 				{
-					remove_tool(other);
+					remove_file(root / t.extract_path / rel);
 				}
+				remove_file(get_manifest_path(t, root));
 			}
+			remove_file(root / t.install_path);
 		}
 
 		std::string get_checksum(const std::filesystem::path& path)
@@ -324,26 +312,24 @@ namespace tools
 				: std::string{};
 		}
 
-		void gather_locals(const std::string& game_id,
+		void gather_locals(const std::filesystem::path& root, const std::string& game_id,
 			std::vector<local_tool>& locals,
 			std::vector<std::string>& wanted)
 		{
-			const auto appdata = utils::plutonium::get_appdata_path();
-
 			for (const auto& t : registered_tools)
 			{
-				if (t.game_id != game_id)
+				if (!game_id.empty() && t.game_id != game_id)
 				{
 					continue;
 				}
 
-				const bool installed = is_installed(t);
+				const bool installed = is_installed(t, root);
 				std::string hash;
 
 				if (installed)
 				{
 					hash = utils::b2::normalize_hash(
-						get_checksum(appdata / t.install_path));
+						get_checksum(root / t.install_path));
 				}
 
 				// b2 hash
@@ -416,173 +402,350 @@ namespace tools
 			};
 		}
 
-		std::filesystem::path extract_to_staging(
-			const tool& t,
-			const std::filesystem::path& zip,
-			const overlay::progress& progress)
+		const std::filesystem::path& cache_directory()
 		{
-			auto staging =
-				utils::plutonium::get_appdata_path() / t.extract_path;
-
-			staging += ".extract";
-
-			std::error_code ec;
-
-			std::filesystem::remove_all(staging, ec);
-			std::filesystem::create_directories(staging);
-
-			try
-			{
-				const auto status = std::format("Extracting {}...", t.name);
-
-				utils::zip::extract(zip, staging,
-					[&](std::size_t now, std::size_t total)
-				{
-					return progress(
-						status,
-						total
-						? static_cast<float>(now) / static_cast<float>(total)
-						: -1.0f
-					);
-				});
-			}
-			catch (...)
-			{
-				std::filesystem::remove_all(staging, ec);
-				throw;
-			}
-
-			return staging;
+			static const auto path = profiles::data_directory() / "tool-cache";
+			return path;
 		}
 
-		void install(const tool& t,
-			const remote_info& remote,
-			const overlay::progress& progress)
+		std::unique_ptr<utils::io::file_lock> lock_tool_changes(const overlay::progress& progress)
 		{
-			const std::lock_guard download_lock(get_download_mutex());
-
-			const auto appdata = utils::plutonium::get_appdata_path();
-			const auto destination = appdata / t.install_path;
-
-			auto temp = destination;
-			temp += ".download";
-
-			auto backup = destination;
-			backup += ".backup";
-
-			std::error_code ec;
-
-			std::filesystem::create_directories(destination.parent_path());
-			std::filesystem::remove(temp, ec);
-
-			const auto cleanup = [&]
+			// a Steam shortcut start or another launcher window can be applying its profile's tools
+			return std::make_unique<utils::io::file_lock>(profiles::data_directory() / "tool-files.lock",
+				"the tool files", [&]
 			{
-				std::error_code error;
-				std::filesystem::remove(temp, error);
-			};
+				return progress("Waiting for another launcher to finish applying tools...", -1.0f);
+			});
+		}
 
+		bool valid_hash(const std::string& hash)
+		{
+			return hash.size() == 10 && hash.starts_with("0x")
+				&& hash.find_first_not_of("0123456789ABCDEF", 2) == std::string::npos;
+		}
+
+		std::filesystem::path cached_file(const std::string& hash)
+		{
+			if (!valid_hash(hash))
+			{
+				return {};
+			}
+			const auto path = cache_directory() / hash;
+			std::error_code ec;
+			if (!std::filesystem::is_regular_file(path, ec) || get_checksum(path) != hash)
+			{
+				return {};
+			}
+
+			std::filesystem::last_write_time(path, std::filesystem::file_time_type::clock::now(), ec);
+			return path;
+		}
+
+		constexpr auto cache_limit = 128ull * 1024 * 1024;
+
+		void trim_cache()
+		{
+			std::vector<std::filesystem::directory_entry> files;
+			std::uintmax_t total = 0;
+			for (const auto& file : std::filesystem::directory_iterator(cache_directory()))
+			{
+				if (file.is_regular_file() && valid_hash(file.path().filename().string()))
+				{
+					total += file.file_size();
+					files.push_back(file);
+				}
+			}
+			std::ranges::sort(files, {}, [](const auto& file) { return file.last_write_time(); });
+			for (const auto& file : files)
+			{
+				if (total <= cache_limit)
+				{
+					break;
+				}
+				const auto size = file.file_size();
+				if (std::filesystem::remove(file.path()))
+				{
+					total -= size;
+				}
+			}
+		}
+
+		std::filesystem::path remembered_hash_path(const tool& t)
+		{
+			return cache_directory() / (t.id + ".hash");
+		}
+
+		void remember_download(const tool& t, const std::string& hash, const std::filesystem::path& file)
+		{
 			try
 			{
-				const auto status = std::format("Downloading {}...", t.name);
-
-				utils::http::download_file(remote.download_url, temp,
-					[&](size_t now, size_t total)
+				if (std::filesystem::file_size(file) > cache_limit)
 				{
-					return progress(
-						status,
-						total
-						? static_cast<float>(now) / static_cast<float>(total)
-						: -1.0f
-					);
-				});
-
-				if (progress.cancelled())
-				{
-					cleanup();
 					return;
 				}
+				std::filesystem::create_directories(cache_directory());
+				std::filesystem::copy_file(file, cache_directory() / hash,
+					std::filesystem::copy_options::overwrite_existing);
+				utils::io::write_file_atomically(remembered_hash_path(t), hash);
+				trim_cache();
+			}
+			catch (const std::exception& e)
+			{
+				printf("Could not cache %s: %s\n", t.name.c_str(), e.what());
+			}
+		}
 
-				if (!utils::b2::verify_file(temp, remote.checksum))
+		// A tool file that a profile switch removes but no download can bring back (edited by the
+		// player, an older release, or not from b2) is moved here and restored when it's wanted again.
+		// Profiles can use different install folders, so each folder keeps its own copy.
+		std::filesystem::path kept_file_path(const tool& t, const std::filesystem::path& root)
+		{
+			std::error_code ec;
+			auto folder = std::filesystem::weakly_canonical(root, ec).native();
+			if (ec)
+			{
+				folder = root.native();
+			}
+			std::ranges::transform(folder, folder.begin(), [](const wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+			// a defined hash, so the folder name stays the same across launcher builds
+			const auto utf8 = utils::string::to_utf8(folder);
+			const auto key = std::format("{:08x}", utils::crc32::from_data(utf8.data(), utf8.size()));
+			return profiles::data_directory() / "kept-tools" / key / t.id;
+		}
+
+		bool has_kept_file(const tool& t, const std::filesystem::path& root)
+		{
+			std::error_code ec;
+			return !is_archive(t) && std::filesystem::is_regular_file(kept_file_path(t, root), ec);
+		}
+
+		void keep_file(const tool& t, const std::filesystem::path& root)
+		{
+			const auto file = root / t.install_path;
+			const auto kept = kept_file_path(t, root);
+			std::error_code ec;
+			if (std::filesystem::exists(kept, ec))
+			{
+				// never replace an edited copy kept earlier, the tool stays installed instead
+				throw std::runtime_error(std::format("another edited copy is already kept in {}",
+					utils::io::path_to_utf8(kept.parent_path())));
+			}
+			std::filesystem::create_directories(kept.parent_path());
+			if (!MoveFileExW(file.c_str(), kept.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
+			{
+				throw std::system_error(GetLastError(), std::system_category(), "Could not keep the tool file");
+			}
+		}
+
+		bool restore_kept_file(const tool& t, const std::filesystem::path& root)
+		{
+			if (!has_kept_file(t, root))
+			{
+				return false;
+			}
+			const auto kept = kept_file_path(t, root);
+
+			const auto destination = root / t.install_path;
+			std::filesystem::create_directories(destination.parent_path());
+			if (!MoveFileExW(kept.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
+			{
+				throw std::system_error(GetLastError(), std::system_category(), "Could not restore the kept tool file");
+			}
+			return true;
+		}
+
+		// cached downloads that can stand in for a tool offline, best first
+		std::array<std::string, 2> cache_candidates(const tool& t)
+		{
+			return { utils::io::read_file(remembered_hash_path(t)), t.hash };
+		}
+
+		// Whether obtain() has a cached download to fall back on. Existence only, obtain() verifies it.
+		bool has_cached_copy(const tool& t)
+		{
+			return std::ranges::any_of(cache_candidates(t), [](const std::string& hash)
+			{
+				std::error_code ec;
+				return valid_hash(hash) && std::filesystem::is_regular_file(cache_directory() / hash, ec);
+			});
+		}
+
+		std::filesystem::path offline_file(const tool& t)
+		{
+			for (const auto& hash : cache_candidates(t))
+			{
+				if (auto file = cached_file(hash); !file.empty())
 				{
-					throw std::runtime_error("Downloaded file failed hash verification");
+					return file;
 				}
+			}
+			return {};
+		}
 
-				std::filesystem::path staging;
-				std::vector<std::filesystem::path> extracted;
-
-				if (is_archive(t))
-				{
-					staging = extract_to_staging(t, temp, progress);
-					extracted = utils::io::list_files(staging);
-
-					if (progress.cancelled())
-					{
-						std::filesystem::remove_all(staging, ec);
-						cleanup();
-						return;
-					}
-				}
-
-				const std::lock_guard files_lock(get_files_mutex());
-
-				// remove extracted files before replacing the zip
-				if (is_archive(t))
-				{
-					try
-					{
-						remove_extracted(t);
-
-						merge_directory(staging,
-							appdata / t.extract_path,
-							extracted);
-
-						write_manifest(t, extracted);
-					}
-					catch (...)
-					{
-						std::filesystem::remove_all(staging, ec);
-						throw;
-					}
-				}
-
-				const bool had_existing = utils::io::file_exists(destination);
-
-				std::filesystem::remove(backup, ec);
-				ec.clear();
-
-				if (had_existing)
-				{
-					std::filesystem::rename(destination, backup);
-				}
-
+		void obtain(const tool& t, const std::optional<remote_info>& remote,
+			const std::filesystem::path& temp, const overlay::progress& progress, const bool allow_offline)
+		{
+			if (remote && valid_hash(remote->checksum))
+			{
 				try
 				{
-					std::filesystem::rename(temp, destination);
+					const auto cached = cached_file(remote->checksum);
+					if (!cached.empty())
+					{
+						std::filesystem::copy_file(cached, temp);
+						return;
+					}
+
+					const auto status = std::format("Downloading {}...", t.name);
+					utils::http::download_file(remote->download_url, temp,
+						[&](size_t now, size_t total)
+					{
+						return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
+					});
+					if (progress.cancelled())
+					{
+						return;
+					}
+					if (!utils::b2::verify_file(temp, remote->checksum))
+					{
+						throw std::runtime_error("Downloaded file failed hash verification");
+					}
+
+					remember_download(t, remote->checksum, temp);
+					return;
 				}
 				catch (...)
 				{
-					if (had_existing)
+					if (!allow_offline || progress.cancelled())
 					{
-						std::error_code restore_error;
-						std::filesystem::rename(
-							backup,
-							destination,
-							restore_error);
+						throw;
 					}
-
-					throw;
+					const auto cached = offline_file(t);
+					if (cached.empty())
+					{
+						throw;
+					}
+					std::filesystem::copy_file(cached, temp, std::filesystem::copy_options::overwrite_existing);
+					return;
 				}
-
-				std::filesystem::remove(backup, ec);
-
-				remove_conflicts(t);
 			}
-			catch (...)
+
+			const auto cached = allow_offline ? offline_file(t) : std::filesystem::path{};
+			if (cached.empty())
 			{
-				cleanup();
-				throw;
+				throw std::runtime_error("No download or verified cached copy is available");
+			}
+			std::filesystem::copy_file(cached, temp);
+		}
+
+		void replace_file(const std::filesystem::path& source, const std::filesystem::path& destination)
+		{
+			if (!MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+			{
+				throw std::system_error(GetLastError(), std::system_category(), "Could not replace the tool file");
 			}
 		}
+
+		void install(const tool& t, const std::filesystem::path& root,
+			const std::optional<remote_info>& remote, const overlay::progress& progress, const bool allow_offline)
+		{
+			const auto destination = root / t.install_path;
+			GUID id;
+			wchar_t suffix[39];
+			if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, suffix, ARRAYSIZE(suffix)))
+			{
+				throw std::runtime_error("Could not allocate a tool staging path");
+			}
+			auto temp = destination;
+			temp += suffix;
+			temp += L".download";
+			std::filesystem::create_directories(destination.parent_path());
+			const auto cleanup = utils::finally([&]
+			{
+				std::error_code ec;
+				std::filesystem::remove(temp, ec);
+			});
+
+			obtain(t, remote, temp, progress, allow_offline);
+			if (progress.cancelled())
+			{
+				return;
+			}
+
+			if (is_archive(t))
+			{
+				auto staging = temp;
+				staging += ".extract";
+				std::filesystem::create_directory(staging);
+				const auto cleanup_staging = utils::finally([&]
+				{
+					std::error_code ec;
+					std::filesystem::remove_all(staging, ec);
+				});
+
+				const auto status = std::format("Extracting {}...", t.name);
+				const auto extracted = utils::zip::extract(temp, staging, [&](size_t now, size_t total)
+				{
+					return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
+				});
+				if (progress.cancelled())
+				{
+					return;
+				}
+				if (extracted.empty() || !std::ranges::all_of(extracted, is_safe_relative))
+				{
+					throw std::runtime_error("The tool archive has no usable file list");
+				}
+
+				const std::lock_guard files_lock(get_files_mutex());
+				const auto target = root / t.extract_path;
+				auto owned = read_manifest(t, root);
+				const auto old = owned;
+				const auto contains_path = [](const auto& paths, const auto& path)
+				{
+					return std::ranges::any_of(paths, [&](const auto& other)
+					{
+						const auto a = path.lexically_normal().make_preferred();
+						const auto b = other.lexically_normal().make_preferred();
+						return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL;
+					});
+				};
+				for (const auto& rel : extracted)
+				{
+					if (!contains_path(owned, rel))
+					{
+						if (std::filesystem::exists(target / rel))
+						{
+							throw std::runtime_error("An existing file occupies the tool archive path");
+						}
+						owned.push_back(rel);
+					}
+				}
+
+				// Keep ownership of any files already copied if an archive operation fails.
+				remove_file(destination);
+				write_manifest(t, root, owned);
+				for (const auto& rel : extracted)
+				{
+					std::filesystem::create_directories((target / rel).parent_path());
+					replace_file(staging / rel, target / rel);
+				}
+				for (const auto& rel : old)
+				{
+					if (!contains_path(extracted, rel))
+					{
+						remove_file(target / rel);
+					}
+				}
+				write_manifest(t, root, extracted);
+				replace_file(temp, destination);
+				return;
+			}
+
+			const std::lock_guard files_lock(get_files_mutex());
+			replace_file(temp, destination);
+		}
+
 	}
 
 	std::optional<utils::b2::check_result> remote_storage::get(const std::string& hash) const
@@ -742,15 +905,317 @@ namespace tools
 		}
 	}
 
+	bool migrate_selection(config::user_config& settings)
+	{
+		if (settings.wanted_tools || utils::plutonium::install_path_error(settings))
+		{
+			return false;
+		}
+
+		const auto root = utils::plutonium::get_install_path(settings);
+		config::tool_selections selection;
+		for (const auto& t : registered_tools)
+		{
+			// Older launchers considered an archive installed if its manifest existed.
+			if (utils::io::file_exists(root / t.install_path)
+				&& (!is_archive(t) || utils::io::file_exists(get_manifest_path(t, root))))
+			{
+				selected_ids(selection, t.game_id).push_back(t.id);
+			}
+		}
+		settings.wanted_tools = std::move(selection);
+		return true;
+	}
+
+	namespace
+	{
+		bool tasks_busy()
+		{
+			return overlay::busy() || overlay::busy(overlay::task_slot::background);
+		}
+
+		// Whether the tool files in the install folder differ from the profile's selection.
+		bool changes_needed(const config::user_config& settings)
+		{
+			if (!settings.wanted_tools)
+			{
+				return true;
+			}
+
+			try
+			{
+				const std::lock_guard files_lock(get_files_mutex());
+				const auto root = utils::plutonium::get_install_path(settings);
+				const auto desired = desired_tools(*settings.wanted_tools);
+				return std::ranges::any_of(registered_tools, [&](const tool& t)
+				{
+					std::error_code ec;
+					if (std::ranges::find(desired, &t) != desired.end())
+					{
+						return !is_installed(t, root);
+					}
+					// anything the removal pass would delete, the archive's extracted files included
+					return std::filesystem::exists(root / t.install_path, ec)
+						|| (is_archive(t) && std::filesystem::exists(get_manifest_path(t, root), ec));
+				});
+			}
+			catch (const std::exception&)
+			{
+				return true;
+			}
+		}
+
+		std::string reconcile_tools(const config::user_config& settings, const bool online,
+			const overlay::progress& progress, const std::string& update_game, const tool* refresh = nullptr)
+		{
+			std::string warnings;
+			const auto warn = [&](const std::string& status, const std::string& detail)
+			{
+				if (!progress.cancelled())
+				{
+					const auto line = std::format("{} ({}).", status, detail);
+					printf("%s\n", line.c_str());
+					if (!warnings.empty())
+					{
+						warnings += '\n';
+					}
+					warnings += line;
+					if (!launcher::get()->headless_)
+					{
+						progress(status, -1.0f);
+						progress.wait(4.0f);
+					}
+				}
+			};
+
+			try
+			{
+				if (const auto* error = utils::plutonium::install_path_error(settings))
+				{
+					throw std::runtime_error(error);
+				}
+				if (!settings.wanted_tools)
+				{
+					throw std::runtime_error("The profile's installed tools could not be saved");
+				}
+
+				progress("Checking profile tools...", -1.0f);
+				const auto lock = lock_tool_changes(progress);
+				const auto root = utils::plutonium::get_install_path(settings);
+				const auto desired = desired_tools(*settings.wanted_tools);
+
+				// Before removing tools, learn which of their files a download can bring back.
+				// The rest (edited by the player, or not from b2) are kept aside instead.
+				if (online)
+				{
+					std::vector<std::string> unchecked;
+					for (const auto& t : registered_tools)
+					{
+						std::error_code ec;
+						const auto path = root / t.install_path;
+						if (std::ranges::find(desired, &t) != desired.end() || !std::filesystem::exists(path, ec))
+						{
+							continue;
+						}
+						const auto hash = get_checksum(path);
+						if (valid_hash(hash) && hash != t.hash && !get_remote_storage().get(hash))
+						{
+							unchecked.push_back(hash);
+						}
+					}
+					if (!unchecked.empty())
+					{
+						progress("Getting tool metadata...", -1.0f);
+						try
+						{
+							get_remote_storage().check(make_request(unchecked));
+						}
+						catch (...)
+						{
+							// unknown files are kept aside, so a failed check only costs an offline copy
+						}
+					}
+				}
+
+				std::vector<const tool*> failed_removals;
+				for (const auto& t : registered_tools)
+				{
+					if (progress.cancelled())
+					{
+						return warnings;
+					}
+					if (std::ranges::find(desired, &t) != desired.end())
+					{
+						continue;
+					}
+
+					try
+					{
+						const std::lock_guard files_lock(get_files_mutex());
+						const auto path = root / t.install_path;
+						if (std::filesystem::exists(path) || (is_archive(t)
+							&& std::filesystem::exists(get_manifest_path(t, root))))
+						{
+							const auto hash = get_checksum(path);
+							// the remote cache also stores an empty answer for hashes b2 doesn't know
+							const auto check = get_remote_storage().get(hash);
+							const auto known = hash == t.hash || (check && check->latest());
+							if (!is_archive(t) && std::filesystem::is_regular_file(path) && !known)
+							{
+								keep_file(t, root);
+							}
+							else if (known && cached_file(hash).empty())
+							{
+								remember_download(t, hash, path);
+							}
+							remove_tool(t, root);
+						}
+					}
+					catch (const std::exception& e)
+					{
+						failed_removals.push_back(&t);
+						warn(std::format("Could not remove {}", t.name), e.what());
+					}
+				}
+
+				const bool missing = std::ranges::any_of(desired, [&](const auto* t)
+				{
+					return !is_installed(*t, root);
+				});
+				const bool check_updates = std::ranges::any_of(desired, [&](const auto* t)
+				{
+					return t->game_id == update_game;
+				});
+				if (online && (missing || check_updates || refresh) && !progress.cancelled())
+				{
+					progress("Getting tool metadata...", -1.0f);
+					std::vector<local_tool> locals;
+					std::vector<std::string> hashes;
+					gather_locals(root, update_game, locals, hashes);
+					try
+					{
+						get_remote_storage().check(make_request(hashes));
+					}
+					catch (...)
+					{
+						// A failed refresh still allows a previously verified cache entry.
+					}
+				}
+
+				for (const auto* t : desired)
+				{
+					if (progress.cancelled())
+					{
+						break;
+					}
+					if (std::ranges::any_of(failed_removals, [&](const auto* other) { return conflicts(*t, *other); }))
+					{
+						warn(std::format("Could not apply {}", t->name), "a conflicting tool could not be removed");
+						continue;
+					}
+
+					auto installed = is_installed(*t, root);
+					if (!installed)
+					{
+						try
+						{
+							const std::lock_guard files_lock(get_files_mutex());
+							installed = restore_kept_file(*t, root);
+						}
+						catch (const std::exception& e)
+						{
+							// a download would replace the player's kept file, so leave the tool missing
+							warn(std::format("Could not restore {}", t->name), e.what());
+							continue;
+						}
+					}
+					const auto remote = online ? get_latest(*t) : std::nullopt;
+					bool update = false;
+					if (installed && online && remote && t->game_id == update_game)
+					{
+						const auto hash = get_checksum(root / t->install_path);
+						const auto check = get_remote_storage().get(hash);
+						update = hash != remote->checksum && check && check->new_file.has_value();
+					}
+					if (installed && t != refresh && !update)
+					{
+						continue;
+					}
+					try
+					{
+						install(*t, root, remote, progress, !installed);
+					}
+					catch (const std::exception& e)
+					{
+						warn(std::format("Could not {} {}", installed ? "update" : "install", t->name), e.what());
+					}
+				}
+			}
+			catch (const std::exception& e)
+			{
+				warn("Could not apply profile tools", e.what());
+			}
+			return warnings;
+		}
+	}
+
+	std::string reconcile(const config::user_config& settings, const bool online, const overlay::progress& progress,
+		const std::string& update_game)
+	{
+		return reconcile_tools(settings, online, progress, update_game);
+	}
+
+	void queue_reconcile()
+	{
+		reconcile_pending = true;
+	}
+
+	void run_queued()
+	{
+		if (!reconcile_pending || tasks_busy())
+		{
+			return;
+		}
+		reconcile_pending = false;
+		if (utils::plutonium::install_path_error() || updater::pluto::needs_recovery())
+		{
+			return;
+		}
+
+		if (migrate_selection(config::info) && !config::save())
+		{
+			config::info.wanted_tools.reset();
+		}
+		if (!changes_needed(config::info))
+		{
+			return;
+		}
+		const auto online = launcher::get()->online_;
+		overlay::run_task("APPLYING PROFILE TOOLS", [settings = config::info, online](const overlay::progress& progress)
+		{
+			reconcile_tools(settings, online, progress, {});
+		});
+	}
+
 	std::vector<tool_info> get_tools(const std::string& game_id)
 	{
 		const std::lock_guard files_lock(get_files_mutex());
+		if (utils::plutonium::install_path_error())
+		{
+			return {};
+		}
 
 		std::vector<local_tool> locals;
 		std::vector<std::string> wanted;
 
-		gather_locals(game_id, locals, wanted);
-		get_remote_storage().refresh(wanted);
+		const auto root = utils::plutonium::get_install_path();
+		gather_locals(root, game_id, locals, wanted);
+		const auto desired = config::info.wanted_tools
+			? desired_tools(*config::info.wanted_tools) : std::vector<const tool*>{};
+		if (launcher::get()->online_ && !tasks_busy())
+		{
+			get_remote_storage().refresh(wanted);
+		}
 
 		const auto& remote = get_remote_storage();
 		const bool loading = remote.in_flight();
@@ -773,7 +1238,8 @@ namespace tools
 				result.push_back({
 					.def = local.def,
 					.status = state::loading,
-					.installed = local.installed
+					.installed = local.installed,
+					.wanted = std::ranges::find(desired, local.def) != desired.end()
 				});
 
 				continue;
@@ -783,7 +1249,7 @@ namespace tools
 
 			if (!local.installed)
 			{
-				if (latest)
+				if (latest || has_kept_file(*local.def, root) || has_cached_copy(*local.def))
 				{
 					status = state::ready;
 				}
@@ -819,110 +1285,65 @@ namespace tools
 				.def = local.def,
 				.status = status,
 				.version = latest ? latest->version : std::string{},
-				.installed = local.installed
+				.installed = local.installed,
+				.wanted = std::ranges::find(desired, local.def) != desired.end()
 			});
 		}
 
 		return result;
 	}
 
-	void uninstall(const tool& t)
+	void set_wanted(const tool& t, const bool wanted)
 	{
-		const std::lock_guard lock(get_files_mutex());
-		remove_tool(t);
-	}
-
-	void download(const tool& t)
-	{
-		const auto remote = get_latest(t);
-
-		if (!remote)
+		if (tasks_busy() || updater::pluto::needs_recovery() || utils::plutonium::install_path_error()
+			|| !config::info.wanted_tools)
 		{
 			return;
 		}
 
-		overlay::run_task(
-			"DOWNLOADING TOOL",
-			[definition = &t, remote = *remote](const overlay::progress& progress)
+		auto& selection = *config::info.wanted_tools;
+		const auto previous = selection;
+		const auto desired = desired_tools(selection);
+		const auto selected = wanted && std::ranges::find(desired, &t) != desired.end();
+		// RETRY on a missing tool installs it normally, so a kept file is restored first
+		const auto refresh = selected && is_installed(t, utils::plutonium::get_install_path()) ? &t : nullptr;
+		if (wanted && !selected)
 		{
-			try
+			for (const auto& other : registered_tools)
 			{
-				install(*definition, remote, progress);
-			}
-			catch (const std::exception& e)
-			{
-				if (progress.cancelled())
+				if (conflicts(t, other))
 				{
-					return;
+					const auto game = std::ranges::find(selection, other.game_id, &config::tool_selection::game_id);
+					if (game != selection.end())
+					{
+						std::erase(game->ids, other.id);
+					}
 				}
+			}
+			selected_ids(selection, t.game_id).push_back(t.id);
+		}
+		else if (!wanted)
+		{
+			std::erase(selected_ids(selection, t.game_id), t.id);
+		}
 
-				printf("Could not download %s: %s\n",
-					definition->name.c_str(), e.what());
-
-				progress(
-					std::format("Download failed: {}", e.what()),
-					0.0f
-				);
-
+		const auto saved = selection == previous || config::save();
+		if (!saved)
+		{
+			selection = previous;
+		}
+		const auto online = launcher::get()->online_;
+		overlay::run_task("APPLYING PROFILE TOOLS",
+			[saved, error = config::save_error(), settings = config::info, online, refresh](
+				const overlay::progress& progress)
+		{
+			if (!saved)
+			{
+				progress(std::format("Could not save the profile's tools: {}", error), -1.0f);
 				progress.wait(5.0f);
+				return;
 			}
+			reconcile_tools(settings, online, progress, {}, refresh);
 		});
-	}
-
-	void check_tools_for_updates(
-		const std::string& game_id,
-		const overlay::progress& progress)
-	{
-		progress("Checking installed tools for updates...", -1.0f);
-
-		std::vector<local_tool> locals;
-		std::vector<std::string> wanted;
-
-		{
-			const std::lock_guard lock(get_files_mutex());
-			gather_locals(game_id, locals, wanted);
-		}
-
-		if (!wanted.empty())
-		{
-			try
-			{
-				get_remote_storage().check(make_request(wanted));
-			}
-			catch (...)
-			{
-				return;
-			}
-		}
-
-		for (const auto& info : get_tools(game_id))
-		{
-			if (progress.cancelled())
-			{
-				return;
-			}
-
-			// dont mess with files that we don't know about
-			if (!info.installed || info.status != state::update_available)
-			{
-				continue;
-			}
-
-			const auto remote = get_latest(*info.def);
-
-			if (!remote)
-			{
-				continue;
-			}
-
-			try
-			{
-				install(*info.def, *remote, progress);
-			}
-			catch (const std::exception& e)
-			{
-				printf("Could not update %s: %s\n", info.def->name.c_str(), e.what());
-			}
-		}
 	}
 }

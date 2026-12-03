@@ -1,6 +1,8 @@
 #include <std_include.hpp>
 
 #include "io.hpp"
+#include "finally.hpp"
+#include "string.hpp"
 
 namespace utils::io
 {
@@ -17,6 +19,34 @@ namespace utils::io
 	bool move_file(const std::filesystem::path& src, const std::filesystem::path& target)
 	{
 		return MoveFileW(src.wstring().data(), target.wstring().data()) == TRUE;
+	}
+
+	bool write_file_atomically(const std::filesystem::path& path, const std::string& data)
+	{
+		std::error_code error;
+		std::filesystem::create_directories(path.parent_path(), error);
+		if (error)
+		{
+			return false;
+		}
+
+		GUID id;
+		wchar_t suffix[39];
+		if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, suffix, ARRAYSIZE(suffix)))
+		{
+			return false;
+		}
+
+		auto temp = path;
+		temp += suffix;
+		temp += L".tmp";
+		const auto cleanup = finally([&] { DeleteFileW(temp.c_str()); });
+		std::ofstream file(temp, std::ios::binary);
+		file.write(data.data(), static_cast<std::streamsize>(data.size()));
+		file.close();
+
+		return file.good() && MoveFileExW(temp.c_str(), path.c_str(),
+			MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
 	}
 
 	bool file_exists(const std::string& file)
@@ -190,6 +220,53 @@ namespace utils::io
 		}
 
 		return 0;
+	}
+
+	file_lock::file_lock(const std::filesystem::path& path, const std::string_view what,
+		const std::function<bool()>& waiting)
+	{
+		std::filesystem::create_directories(path.parent_path());
+		handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+		if (handle_ == INVALID_HANDLE_VALUE)
+		{
+			throw std::runtime_error(std::format("Could not open the lock for {}.", what));
+		}
+
+		// without a callback, LockFileEx itself waits
+		const DWORD flags = LOCKFILE_EXCLUSIVE_LOCK | (waiting ? LOCKFILE_FAIL_IMMEDIATELY : 0);
+		OVERLAPPED range{};
+		while (!LockFileEx(handle_, flags, 0, 1, 0, &range))
+		{
+			const auto busy = waiting && GetLastError() == ERROR_LOCK_VIOLATION;
+			if (!busy || !waiting())
+			{
+				CloseHandle(handle_);
+				if (busy)
+				{
+					throw cancelled();
+				}
+				throw std::runtime_error(std::format("Could not lock {}.", what));
+			}
+			Sleep(250);
+		}
+	}
+
+	file_lock::~file_lock()
+	{
+		OVERLAPPED range{};
+		UnlockFileEx(handle_, 0, 1, 0, &range);
+		CloseHandle(handle_);
+	}
+
+	std::filesystem::path path_from_utf8(const std::string& path)
+	{
+		return string::from_utf8(path);
+	}
+
+	std::string path_to_utf8(const std::filesystem::path& path, const bool generic)
+	{
+		return string::to_utf8(generic ? path.generic_wstring() : path.native());
 	}
 
 	std::vector<std::filesystem::path> list_files(const std::filesystem::path& directory, const bool recursive)

@@ -9,12 +9,6 @@ namespace utils::steam
 {
 	namespace
 	{
-		std::string utf8_path(const std::filesystem::path& path)
-		{
-			const auto value = path.u8string();
-			return { value.begin(), value.end() };
-		}
-
 		std::string environment(const wchar_t* name)
 		{
 			const auto size = GetEnvironmentVariableW(name, nullptr, 0);
@@ -29,7 +23,7 @@ namespace utils::steam
 				return {};
 			}
 			value.resize(count);
-			return utf8_path(value);
+			return io::path_to_utf8(value);
 		}
 
 		std::filesystem::path from_unix_path(const std::string& path)
@@ -82,7 +76,7 @@ namespace utils::steam
 			const auto cmd = std::filesystem::path(system_directory.data()) / "cmd.exe";
 			if (!under_wine())
 			{
-				return { utf8_path(cmd), utf8_path(directory), {} };
+				return { io::path_to_utf8(cmd), io::path_to_utf8(directory), {} };
 			}
 
 			auto target = to_unix_path(cmd);
@@ -215,7 +209,7 @@ namespace utils::steam
 			data += '\x08';
 		}
 
-		std::filesystem::path profile(const std::filesystem::path& root)
+		std::filesystem::path profile(const std::filesystem::path& root, const bool required)
 		{
 			const auto userdata = root / "userdata";
 			const auto shortcuts_path = [&](const std::uint32_t id)
@@ -279,6 +273,10 @@ namespace utils::steam
 					{
 						if (!only.empty())
 						{
+							if (!required)
+							{
+								return {};
+							}
 							throw std::runtime_error("Sign in to the Steam account you want to use first.");
 						}
 						only = entry.path();
@@ -287,6 +285,10 @@ namespace utils::steam
 			}
 			if (only.empty())
 			{
+				if (!required)
+				{
+					return {};
+				}
 				throw std::runtime_error("Sign in to Steam once to create a Steam profile.");
 			}
 			return only / "config" / "shortcuts.vdf";
@@ -367,25 +369,34 @@ namespace utils::steam
 			return data;
 		}
 
-		bool matches(key& entry, const shortcut& desired)
+		std::string_view shortcut_batch(key& entry)
 		{
 			const auto* options = entry.find("LaunchOptions");
-			return options && options->type == 1
-				&& std::string_view(options->bytes.c_str()).ends_with(desired.cmd_options());
+			if (!options || options->type != 1)
+			{
+				return {};
+			}
+			const std::string_view args(options->bytes.c_str());
+			constexpr std::string_view prefix = R"cmd(/d /c ".\)cmd";
+			const auto start = args.rfind(prefix);
+			// Windows has no prefix. Proton adds STEAM_COMPAT_DATA_PATH and %command%.
+			if (start == std::string_view::npos || !args.ends_with('"')
+				|| (start != 0 && (!args.starts_with("STEAM_COMPAT_DATA_PATH=")
+					|| !args.substr(0, start).ends_with(" %command% "))))
+			{
+				return {};
+			}
+			return args.substr(start + prefix.size(), args.size() - start - prefix.size() - 1);
 		}
 
 		void update(std::vector<key>& entries, const shortcut& desired, const shortcut_command& command)
 		{
-			auto match = std::ranges::find_if(entries, [&](key& entry) { return matches(entry, desired); });
-			if (!desired.enabled)
-			{
-				std::erase_if(entries, [&](key& entry) { return matches(entry, desired); });
-				return;
-			}
+			const auto matches = [&](key& entry) { return shortcut_batch(entry) == desired.batch; };
+			auto match = std::ranges::find_if(entries, matches);
 			if (match == entries.end())
 			{
 				// Steam reserves IDs with the high bit set for non-Steam games.
-				auto id = crc32::from_data(desired.name.data(), desired.name.size()) | 0x80000000u;
+				auto id = crc32::from_data(desired.batch.data(), desired.batch.size()) | 0x80000000u;
 				std::string id_bytes;
 				do
 				{
@@ -409,8 +420,22 @@ namespace utils::steam
 			match->set_string("Exe", "\"" + command.executable + "\"");
 			match->set_string("StartDir", "\"" + command.directory + "\"");
 			match->set_string("LaunchOptions", command.prefix + desired.cmd_options());
-			entries.erase(std::remove_if(std::next(match), entries.end(),
-				[&](key& entry) { return matches(entry, desired); }), entries.end());
+			entries.erase(std::remove_if(std::next(match), entries.end(), matches), entries.end());
+		}
+
+		void reconcile(std::vector<key>& entries, const std::vector<shortcut>& shortcuts,
+			const shortcut_command& command, const std::function<bool(std::string_view)>& is_managed_batch)
+		{
+			// Allocate IDs while the old entries still reserve theirs.
+			for (const auto& desired : shortcuts)
+			{
+				update(entries, desired, command);
+			}
+			std::erase_if(entries, [&](key& entry)
+			{
+				const auto batch = shortcut_batch(entry);
+				return is_managed_batch(batch) && std::ranges::find(shortcuts, batch, &shortcut::batch) == shortcuts.end();
+			});
 		}
 	}
 
@@ -418,6 +443,27 @@ namespace utils::steam
 	{
 		static const auto detected = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
 		return detected;
+	}
+
+	std::filesystem::path wine_home()
+	{
+		auto home = environment(L"WINEHOMEDIR");
+		// Wine supplies an NT path such as \??\Z:\home\user. Win32 uses the \\?\ prefix.
+		if (home.starts_with("\\??\\"))
+		{
+			home[1] = '\\';
+		}
+
+		std::error_code error;
+		auto path = io::path_from_utf8(home);
+		if (path.is_absolute() && std::filesystem::is_directory(path, error))
+		{
+			return path;
+		}
+
+		home = environment(L"HOME");
+		path = home.starts_with('/') ? from_unix_path(home) : std::filesystem::path{};
+		return !path.empty() && std::filesystem::is_directory(path, error) ? path : std::filesystem::path{};
 	}
 
 	std::filesystem::path shortcut_root()
@@ -461,14 +507,23 @@ namespace utils::steam
 		return is_running(root);
 	}
 
-	void sync_shortcuts(const std::filesystem::path& directory, const std::vector<shortcut>& shortcuts)
+	void sync_shortcuts(const std::filesystem::path& directory, const std::vector<shortcut>& shortcuts,
+		const std::function<bool(std::string_view)>& is_managed_batch)
 	{
 		const auto root = shortcut_root();
 		if (root.empty())
 		{
+			if (shortcuts.empty())
+			{
+				return;
+			}
 			throw std::runtime_error("Steam installation could not be found.");
 		}
-		const auto path = profile(root);
+		const auto path = profile(root, !shortcuts.empty());
+		if (path.empty())
+		{
+			return;
+		}
 		const auto original = read_shortcuts(path);
 		std::vector<key> tree{ { 0, "shortcuts", {}, {} } };
 		if (!original.empty())
@@ -481,13 +536,9 @@ namespace utils::steam
 			}
 		}
 
-		const auto command = std::ranges::any_of(shortcuts, &shortcut::enabled)
-			? command_for(directory) : shortcut_command{};
+		const auto command = shortcuts.empty() ? shortcut_command{} : command_for(directory);
 		auto& entries = tree.front().children;
-		for (const auto& desired : shortcuts)
-		{
-			update(entries, desired, command);
-		}
+		reconcile(entries, shortcuts, command, is_managed_batch);
 		if (entries.empty() && original.empty())
 		{
 			return;

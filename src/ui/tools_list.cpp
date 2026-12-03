@@ -2,6 +2,7 @@
 
 #include "tools_list.hpp"
 #include "title_bar.hpp"
+#include "popup.hpp"
 #include "components/tools.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -10,9 +11,7 @@ namespace tools_list
 {
 	namespace
 	{
-		constexpr auto panel_width = 360.0f;
 		constexpr auto panel_padding = 20.0f;
-		constexpr auto panel_margin = 50.0f;
 		constexpr auto panel_rounding = 8.0f;
 		constexpr auto header_height = 44.0f;
 
@@ -21,6 +20,8 @@ namespace tools_list
 
 		constexpr auto button_width = 110.0f;
 		constexpr auto button_height = 30.0f;
+		// second button under the first one
+		constexpr auto button_step = button_height + 6.0f;
 
 		constexpr auto panel_color = IM_COL32(17, 24, 38, 215);
 		constexpr auto separator_color = IM_COL32(255, 255, 255, 25);
@@ -41,93 +42,121 @@ namespace tools_list
 		constexpr auto scrollbar_thumb_hovered_color = IM_COL32(255, 255, 255, 120);
 
 		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label,
-			const button_colors& colors)
+			const button_colors& colors, const bool enabled)
 		{
+			ImGui::BeginDisabled(!enabled);
 			draw::button action_button(id, { button_width, button_height });
 			const auto item = action_button.place(pos);
+			ImGui::EndDisabled();
 
-			draw::rect_filled(item.min, item.max, item.hovered ? colors.hovered : colors.normal, 5.0f);
+			// ImGui's disabled state only blocks input here, the colors are drawn by hand
+			const auto hovered = enabled && item.hovered;
+			auto color = hovered ? colors.hovered : colors.normal;
+			if (!enabled)
+			{
+				color = (color & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 70);
+			}
+			draw::rect_filled(item.min, item.max, color, 5.0f);
 
-			const auto text = draw::text_size(fonts::font_type::bold, 14.0f, label);
+			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f,
 				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
-				(item.min.y + item.max.y) * 0.5f, IM_COL32_WHITE, label);
+				(item.min.y + item.max.y) * 0.5f, enabled ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110), label);
 
-			return item.clicked;
+			return enabled && item.clicked;
 		}
 
 		void draw_status_text(const std::string& text, const float right, const float mid_y, const ImU32 color)
 		{
-			const auto size = draw::text_size(fonts::font_type::bold, 14.0f, text);
+			const auto size = draw::text_size(fonts::font_type::bold, 15.0f, text);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
 		}
 
-		void draw_row(const tools::tool_info& info, const ImVec2 pos, const float width)
+		void draw_row(const tools::tool_info& info, const ImVec2 pos, const float width, const bool busy)
 		{
 			const auto& tool = *info.def;
 			const auto right = pos.x + width - 5.0f;
 			const auto name_y = pos.y + 23.0f;
-			auto description_color = IM_COL32(150, 150, 150, 255);
+			const auto description_color = tool.mandatory ? IM_COL32(255, 190, 90, 255) : grey;
 
-			if (tool.mandatory)
+			const auto has_update = info.status == tools::state::update_available;
+			const auto needs_repair = info.status == tools::state::repair_available;
+			const auto loading = info.status == tools::state::loading;
+			const auto unavailable = info.status == tools::state::unavailable;
+			const auto enabled = !busy;
+			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
+			const ImVec2 second_pos{ button_pos.x, button_pos.y + button_step };
+
+			// the description runs under the buttons column only when there is no second button
+			const auto second_button = info.wanted ? !info.installed || has_update || needs_repair : info.installed;
+			const auto description_right = second_button ? button_pos.x - 8.0f : right;
+			draw::text_centered_y(fonts::font_type::bold, 15.0f, pos.x, pos.y + 52.0f, description_color,
+				popup::fit_text(fonts::font_type::bold, 15.0f, tool.description, description_right - pos.x));
+			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE,
+				popup::fit_text(fonts::font_type::bold, 18.0f, tool.name, button_pos.x - 8.0f - pos.x));
+
+			// a running install or removal shows what it is doing instead of buttons
+			if (busy && info.wanted != info.installed)
 			{
-				description_color = IM_COL32(255, 190, 90, 255);
+				draw_status_text(info.wanted ? "INSTALLING" : "REMOVING", right, name_y, grey);
+				return;
 			}
 
-			draw::text_centered_y(
-				fonts::font_type::bold,
-				15.0f,
-				pos.x,
-				pos.y + 52.0f,
-				description_color,
-				tool.description
-			);
-
-			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE, tool.name);
-
-			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
-
-			switch (info.status)
+			if (!info.installed)
 			{
-			case tools::state::loading:
-				break;
-
-			case tools::state::ready:
-				if (info.installed)
+				if (loading)
 				{
-					if (draw_action_button("##uninstall", button_pos, "UNINSTALL", uninstall_colors))
-					{
-						tools::uninstall(tool);
-					}
+					draw_status_text("CHECKING", right, name_y, grey);
 				}
-				else if (draw_action_button("##download", button_pos, "DOWNLOAD", download_colors))
+				else if (unavailable)
 				{
-					tools::download(tool);
+					draw_status_text("UNAVAILABLE", right, name_y, grey);
 				}
-				break;
-
-			case tools::state::update_available:
-				if (draw_action_button("##update", button_pos, "UPDATE", update_colors))
+				// wanted but missing means the last install failed
+				else if (draw_action_button("##install", button_pos, info.wanted ? "RETRY" : "INSTALL",
+					download_colors, enabled))
 				{
-					tools::download(tool);
+					tools::set_wanted(tool, true);
 				}
-				break;
 
-			case tools::state::repair_available:
-				if (draw_action_button("##repair", button_pos, "REPAIR", repair_colors))
+				if (info.wanted && draw_action_button("##uninstall", second_pos, "UNINSTALL", uninstall_colors, enabled))
 				{
-					tools::download(tool);
+					tools::set_wanted(tool, false);
 				}
-				break;
+				return;
+			}
 
-			case tools::state::unavailable:
-				draw_status_text("UNAVAILABLE", right, name_y, grey);
-				break;
+			if (!info.wanted)
+			{
+				// the last removal failed (files in use): retry it, or keep the tool after all
+				if (draw_action_button("##install", button_pos, "INSTALL", download_colors, enabled))
+				{
+					tools::set_wanted(tool, true);
+				}
+				if (draw_action_button("##uninstall", second_pos, "UNINSTALL", uninstall_colors, enabled))
+				{
+					tools::set_wanted(tool, false);
+				}
+				return;
+			}
+
+			if (has_update || needs_repair)
+			{
+				if (draw_action_button("##refresh", button_pos, has_update ? "UPDATE" : "REPAIR",
+					has_update ? update_colors : repair_colors, enabled))
+				{
+					tools::set_wanted(tool, true);
+				}
+			}
+			if (draw_action_button("##uninstall", has_update || needs_repair ? second_pos : button_pos, "UNINSTALL",
+				uninstall_colors, enabled))
+			{
+				tools::set_wanted(tool, false);
 			}
 		}
 	}
 
-	void draw(const ImVec2 origin, const ImVec2 size)
+	void draw(const ImVec2 pos, const float height)
 	{
 		const auto game = launcher::get()->current_game_;
 		if (!game)
@@ -152,9 +181,8 @@ namespace tools_list
 
 		const auto rows_height = row_height * static_cast<float>(tools.size());
 
-		// panel can't be taller than the window (minus margins)
 		const auto max_view_height = std::max(row_height,
-			size.y - panel_margin * 2.0f - header_height - panel_padding * 0.5f);
+			height - header_height - panel_padding * 0.5f);
 		const auto view_height = std::min(rows_height, max_view_height);
 		const auto max_scroll = std::max(0.0f, rows_height - view_height);
 		const auto scrollable = max_scroll > 0.0f;
@@ -162,7 +190,7 @@ namespace tools_list
 		const auto content_width = panel_width - panel_padding * 2.0f
 			- (scrollable ? scrollbar_width + scrollbar_gap : 0.0f);
 
-		const ImVec2 min{ origin.x + size.x - panel_margin - panel_width, origin.y + panel_margin };
+		const auto min = pos;
 		const ImVec2 max{ min.x + panel_width, min.y + header_height + view_height + panel_padding * 0.5f };
 
 		const ImVec2 rows_min{ min.x, min.y + header_height };
@@ -230,6 +258,7 @@ namespace tools_list
 		ImGui::GetBackgroundDrawList()->PushClipRect(rows_min, rows_max, true);
 
 		ImGui::PushID("tools");
+		const auto busy = overlay::busy() || overlay::busy(overlay::task_slot::background);
 
 		for (size_t i = 0; i < tools.size(); ++i)
 		{
@@ -243,7 +272,7 @@ namespace tools_list
 			}
 
 			ImGui::PushID(static_cast<int>(i));
-			draw_row(tools[i], row_pos, content_width);
+			draw_row(tools[i], row_pos, content_width, busy);
 			ImGui::PopID();
 
 			// no separator after the last row

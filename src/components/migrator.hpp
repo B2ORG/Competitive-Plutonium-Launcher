@@ -8,5 +8,5 @@ namespace migrator
 		std::string name;
 	};
 
-	void run();
+	bool run();
 }
