@@ -12,6 +12,7 @@
 #include "ui/title_bar.hpp"
 #include "ui/game_list.hpp"
 #include "ui/game_page.hpp"
+#include "ui/name_prompt.hpp"
 #include "ui/settings.hpp"
 #include "ui/overlay.hpp"
 
@@ -51,6 +52,7 @@ namespace launcher
 	namespace
 	{
 		bool pluto_update_pending = false;
+		bool name_prompt_pending = false;
 
 		void open_console()
 		{
@@ -103,10 +105,17 @@ namespace launcher
 				{
 					if (!pluto_update_pending)
 					{
-						game_list::draw();
-						ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
-						game_page::draw();
-						settings::draw();
+						if (!name_prompt_pending)
+						{
+							game_list::draw();
+							ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
+							game_page::draw();
+							settings::draw();
+						}
+						else if (!overlay::busy())
+						{
+							name_prompt_pending = !name_prompt::draw();
+						}
 					}
 					overlay::draw();
 				}
@@ -143,6 +152,10 @@ namespace launcher
 		{
 			config::save();
 		}
+
+		auto username = config::info.username;
+		utils::string::trim(username);
+		name_prompt_pending = !this->headless_ && (this->first_start_ || username.empty());
 
 		if (config::info.show_debug_console)
 		{
@@ -205,7 +218,11 @@ namespace launcher
 	void launcher::on_shutdown()
 	{
 		overlay::shutdown();
-		config::save();
+		// Leave the first-launch config unwritten until the prompt is answered.
+		if (!this->first_start_ || !name_prompt_pending)
+		{
+			config::save();
+		}
 		intro::shutdown();
 		window::destroy();
 	}

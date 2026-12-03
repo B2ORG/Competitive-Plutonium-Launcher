@@ -331,8 +331,16 @@ namespace settings
 
 		if (ImGui::InputText("##text", buffer.data(), buffer.size()))
 		{
-			*this->var_ = buffer.data();
-			change_made = true;
+			std::string value = buffer.data();
+			if (this->var_ == &config::info.username)
+			{
+				utils::string::trim(value);
+			}
+			if (this->var_ != &config::info.username || !value.empty())
+			{
+				*this->var_ = std::move(value);
+				change_made = true;
+			}
 		}
 
 		ImGui::PopStyleColor(4);
