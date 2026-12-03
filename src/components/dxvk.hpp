@@ -13,7 +13,7 @@ namespace dxvk
 	// Installs, updates or removes d3d9.dll for one game right now.
 	// Returns a warning, or an empty string when no warning is needed.
 	std::string sync(const config::game_settings& settings, bool online,
-		const overlay::progress& progress);
+		const overlay::progress& progress, bool check_updates = true);
 
 	// Launcher start: queue every game that has DXVK selected or a DLL to clean up.
 	void queue_startup();
