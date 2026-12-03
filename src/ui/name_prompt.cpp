@@ -4,8 +4,9 @@
 #include "title_bar.hpp"
 
 #include "components/steam_shortcuts.hpp"
+#include "components/window.hpp"
 
-#include <utils/imgui/fonts.hpp>
+#include <utils/imgui/draw.hpp>
 
 namespace name_prompt
 {
@@ -15,6 +16,23 @@ namespace name_prompt
 
 		std::array<char, 512> name_buffer{};
 		bool can_skip = false;
+
+		bool draw_button(const char* label, const float width, const ImU32 normal, const ImU32 hovered,
+			const bool enabled = true)
+		{
+			ImGui::BeginDisabled(!enabled);
+			draw::button button(label, { width, 36.0f });
+			const auto item = button.place(ImGui::GetCursorScreenPos());
+			ImGui::EndDisabled();
+
+			const auto background = !enabled ? IM_COL32(255, 255, 255, 15) : (item.hovered ? hovered : normal);
+			draw::rect_filled(item.min, item.max, background, 6.0f);
+			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
+			draw::text_centered_y(fonts::font_type::bold, 15.0f,
+				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
+				(item.min.y + item.max.y) * 0.5f, enabled ? IM_COL32_WHITE : IM_COL32(150, 150, 150, 255), label);
+			return item.clicked;
+		}
 
 		void open()
 		{
@@ -28,7 +46,7 @@ namespace name_prompt
 		bool draw_content()
 		{
 			ImGui::PushFont(fonts::get(fonts::font_type::bold), 24.0f);
-			ImGui::TextUnformatted("Set your in-game name");
+			ImGui::TextUnformatted("SET YOUR IN-GAME NAME");
 			ImGui::PopFont();
 			ImGui::Separator();
 
@@ -44,35 +62,37 @@ namespace name_prompt
 			std::string username = name_buffer.data();
 			utils::string::trim(username);
 
-			ImGui::BeginDisabled(username.empty());
-			ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(37, 99, 235, 255));
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(59, 130, 246, 255));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(29, 78, 216, 255));
-			const auto save_clicked = ImGui::Button("Save name", { 120.0f, 0.0f });
-			ImGui::PopStyleColor(3);
-			ImGui::EndDisabled();
-
-			const auto enter_pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false)
-				|| ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
-			if (!username.empty() && (submitted || enter_pressed || save_clicked))
-			{
-				config::info.username = std::move(username);
-				config::save();
-				steam_shortcuts::sync();
-				return true;
-			}
-
+			const auto save_clicked = draw_button("SAVE", 110.0f,
+				IM_COL32(59, 130, 246, 200), IM_COL32(88, 152, 255, 255), !username.empty());
+			bool skip_clicked = false;
 			if (can_skip)
 			{
 				ImGui::SameLine();
-				if (ImGui::Button("Skip", { 80.0f, 0.0f }))
-				{
-					config::save();
-					return true;
-				}
+				skip_clicked = draw_button("SKIP", 90.0f, IM_COL32(255, 255, 255, 35), IM_COL32(255, 255, 255, 60));
 			}
 
-			return false;
+			const auto enter_pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false)
+				|| ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+			const auto save = !username.empty() && (submitted || enter_pressed || save_clicked);
+			if (!save && !skip_clicked)
+			{
+				return false;
+			}
+
+			if (save)
+			{
+				config::info.username = std::move(username);
+			}
+			if (!config::save())
+			{
+				MessageBoxW(window::window_handle, L"Your name could not be saved.",
+					L"In-game name", MB_OK | MB_ICONWARNING);
+			}
+			else if (save)
+			{
+				steam_shortcuts::sync();
+			}
+			return true;
 		}
 	}
 
@@ -101,9 +121,6 @@ namespace name_prompt
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(255, 255, 255, 15));
 		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(255, 255, 255, 30));
 		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(255, 255, 255, 30));
-		ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(255, 255, 255, 35));
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(255, 255, 255, 60));
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, IM_COL32(255, 255, 255, 80));
 		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 150));
 
 		bool dismissed = false;
@@ -119,7 +136,7 @@ namespace name_prompt
 			ImGui::EndPopup();
 		}
 
-		ImGui::PopStyleColor(10);
+		ImGui::PopStyleColor(7);
 		ImGui::PopStyleVar(7);
 		return dismissed;
 	}
