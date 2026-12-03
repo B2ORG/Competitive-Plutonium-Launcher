@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "title_bar.hpp"
+#include "intro.hpp"
 #include "overlay.hpp"
 #include "settings.hpp"
 #include "resource.hpp"
@@ -23,12 +24,14 @@ namespace title_bar
 		constexpr auto icon_color = IM_COL32_WHITE;
 		constexpr auto separator_color = IM_COL32(255, 255, 255, 55);
 
-		bool corner_button(const char* id, const float x, ImVec2& center)
+		bool corner_button(const char* id, const float x, ImVec2& center, const bool enabled = true)
 		{
 			ImGui::SetCursorPos({ x, 0.0f });
 
 			const auto is_close = !std::strcmp(id, "##close");
+			ImGui::BeginDisabled(!enabled);
 			const bool clicked = ImGui::InvisibleButton(id, { button_width, title_bar_height });
+			ImGui::EndDisabled();
 
 			const auto min = ImGui::GetItemRectMin();
 			const auto max = ImGui::GetItemRectMax();
@@ -76,7 +79,8 @@ namespace title_bar
 			ImVec2 c{};
 
 			// settings
-			if (corner_button("##settings", buttons_x - button_width, c))
+			const auto enabled = !overlay::busy() && !intro::playing();
+			if (corner_button("##settings", buttons_x - button_width, c, enabled))
 			{
 				settings::open_settings();
 			}
@@ -84,7 +88,7 @@ namespace title_bar
 			constexpr auto icon_size = 20.0f;
 			draw::image(images::get(IDR_SETTINGS_ICON, static_cast<int>(icon_size)),
 				{ std::floor(c.x) - icon_size * 0.5f, std::floor(c.y) - icon_size * 0.5f },
-				{ icon_size, icon_size });
+				{ icon_size, icon_size }, enabled ? icon_color : IM_COL32(255, 255, 255, 90));
 
 			// _ button
 			if (corner_button("##min", buttons_x, c))

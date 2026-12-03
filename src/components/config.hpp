@@ -29,6 +29,6 @@ namespace config
 
 	game_settings& get_game_settings(const std::string& id);
 
-	void save();
+	bool save();
 	bool load();
 }

@@ -30,11 +30,18 @@ namespace config
 		return entries.emplace_back(game_settings{ id, {}, {}, false });
 	}
 
-	void save()
+	bool save()
 	{
-		const auto path = get_config_path();
-		const auto json = JS::serializeStruct(info);
-		utils::io::write_file(path, json);
+		try
+		{
+			const auto path = get_config_path();
+			const auto json = JS::serializeStruct(info);
+			return utils::io::write_file(path, json);
+		}
+		catch (const std::filesystem::filesystem_error&)
+		{
+			return false;
+		}
 	}
 
 	bool load()
