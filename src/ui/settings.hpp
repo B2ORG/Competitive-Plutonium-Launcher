@@ -85,6 +85,28 @@ namespace settings
 		std::function<void()> on_click_;
 	};
 
+	class choice_setting final : public setting
+	{
+	public:
+		struct option
+		{
+			std::string label, value;
+		};
+
+		// var == nullptr draws the control disabled.
+		choice_setting(const std::string name, const std::string description,
+			std::vector<option> options, std::string* var)
+			: setting(name, description), options_(std::move(options)), var_(var)
+		{
+		}
+
+		void draw(const ImVec2 pos) override;
+
+	private:
+		std::vector<option> options_;
+		std::string* var_;
+	};
+
 	struct settings_page
 	{
 		std::string id, title;
