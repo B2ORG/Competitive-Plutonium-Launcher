@@ -2,5 +2,12 @@
 
 namespace utils::plutonium
 {
-	std::filesystem::path get_appdata_path(bool legacy_folder = false);
+	std::filesystem::path get_launcher_data_path();
+	std::filesystem::path get_regular_install_path();
+	std::filesystem::path get_install_path();
+
+	bool same_install_path(const std::filesystem::path& left, const std::filesystem::path& right);
+	const char* install_path_error(const std::filesystem::path& path);
+	const char* install_path_error();
+	void require_install_path();
 }

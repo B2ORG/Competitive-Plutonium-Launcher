@@ -47,14 +47,14 @@ namespace updater
 
 			if (ec)
 			{
-				printf("updater: could not stat \"%s\": %s\n",
-					path.generic_string().c_str(), ec.message().c_str());
+				printf("updater: could not stat \"%ls\": %s\n",
+					path.c_str(), ec.message().c_str());
 				return false;
 			}
 
 			if (!exists)
 			{
-				printf("updater: missing on disk: \"%s\"\n", path.generic_string().c_str());
+				printf("updater: missing on disk: \"%ls\"\n", path.c_str());
 				return false;
 			}
 
@@ -67,14 +67,14 @@ namespace updater
 			catch (const std::exception& e)
 			{
 				// file locked by another process / no permission / read error
-				printf("updater: could not hash \"%s\": %s\n", path.generic_string().c_str(), e.what());
+				printf("updater: could not hash \"%ls\": %s\n", path.c_str(), e.what());
 				throw;
 			}
 
 			if (actual_hash != expected_hash)
 			{
-				printf("updater: hash mismatch: \"%s\" (local %s, expected %s)\n",
-					path.generic_string().c_str(), actual_hash.c_str(), expected_hash.c_str());
+				printf("updater: hash mismatch: \"%ls\" (local %s, expected %s)\n",
+					path.c_str(), actual_hash.c_str(), expected_hash.c_str());
 				return false;
 			}
 
@@ -134,7 +134,9 @@ namespace updater
 				if (!MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 				{
 					const auto error = GetLastError();
-					throw std::runtime_error(std::format("Could not replace {} (error {})", target.generic_string(), error));
+					const auto name = target.u8string();
+					throw std::runtime_error(std::format("Could not replace {} (error {})",
+						std::string(name.begin(), name.end()), error));
 				}
 			}
 
@@ -197,6 +199,7 @@ namespace updater
 						return false;
 					}
 
+					utils::plutonium::require_install_path();
 					const auto& name = files[i]->name;
 					const auto destination = base / name;
 					std::filesystem::create_directories(destination.parent_path());
@@ -363,10 +366,11 @@ namespace updater
 				return;
 			}
 
+			utils::plutonium::require_install_path();
 			bootstrapper::restore_name();
 
 			printf("updater: starting plutonium update check\n");
-			printf("updater: base path: \"%s\" (exists: %s)\n", base_path.generic_string().c_str(),
+			printf("updater: base path: \"%ls\" (exists: %s)\n", base_path.c_str(),
 				std::filesystem::exists(base_path) ? "yes" : "NO");
 			printf("updater: info url: %s\n", PLUTO_UPDATER_URL);
 
@@ -433,8 +437,8 @@ namespace updater
 				const auto download = transaction / "staged" / file.name;
 
 				printf("Updating \"%s\"\n", file.name.c_str());
-				printf("updater: download %zu/%zu: %s -> \"%s\"\n", i + 1, outdated.size(),
-					url.c_str(), destination.generic_string().c_str());
+				printf("updater: download %zu/%zu: %s -> \"%ls\"\n", i + 1, outdated.size(),
+					url.c_str(), destination.c_str());
 
 				// the bar covers all the files, each one fills its own share of it
 				const auto file_progress = [&](const std::size_t now, const std::size_t size)
@@ -456,6 +460,7 @@ namespace updater
 				{
 					throw std::runtime_error(std::format("Duplicate Plutonium file {}", file.name));
 				}
+				utils::plutonium::require_install_path();
 				utils::http::download_file(url, download, file_progress);
 
 				if (!verify_file(download, file.hash))
@@ -464,6 +469,7 @@ namespace updater
 				}
 			}
 
+			utils::plutonium::require_install_path();
 			if (outdated.empty())
 			{
 				printf("No Plutonium updates found\n");
@@ -511,10 +517,14 @@ namespace updater
 				{
 					try
 					{
-						const auto base = utils::plutonium::get_appdata_path();
+						utils::plutonium::require_install_path();
+						const auto base = utils::plutonium::get_install_path();
 						const auto transaction = base / ".launcher-pluto-update";
 						const auto lock_path = base / ".launcher-pluto-update.lock";
-						std::filesystem::create_directories(base);
+						if (config::info.plutonium_install_path.empty())
+						{
+							std::filesystem::create_directories(base);
+						}
 						const auto lock = CreateFileW(lock_path.c_str(), GENERIC_WRITE, 0, nullptr,
 							OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 
@@ -537,7 +547,10 @@ namespace updater
 						progress("Checking for an interrupted Plutonium update...", -1.0f);
 						recover_install(base, transaction);
 
-						const bool check_updates = launcher::get()->online_;
+						const auto has_client = bootstrapper::has_client(base);
+						// The startup check can be stale when the player retries after reconnecting.
+						const bool check_updates = launcher::get()->online_
+							|| (!has_client && utils::http::has_internet_connection());
 						if (check_updates)
 						{
 							try
@@ -546,10 +559,16 @@ namespace updater
 							}
 							catch (...)
 							{
+								utils::plutonium::require_install_path();
 								recover_install(base, transaction);
 								throw;
 							}
+							utils::plutonium::require_install_path();
 							recover_install(base, transaction);
+						}
+						else if (!has_client)
+						{
+							throw std::runtime_error("Plutonium needs an internet connection to update");
 						}
 					}
 					catch (...)

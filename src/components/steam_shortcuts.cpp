@@ -157,9 +157,12 @@ namespace steam_shortcuts
 			// Update everything before the game starts. It goes first since it can rename the bootstrapper.
 			const auto launcher = utils::nt::library{}.get_path().u8string();
 			const auto link = utils::string::convert(launcher_link());
+			const auto install_folder = utils::plutonium::get_install_path().u8string();
 			script += "rem Check for launcher, Plutonium and tool updates before starting the game.\r\n";
 			script += escape_cmd(std::format("set \"launcher={}\"", std::string{ launcher.begin(), launcher.end() }))
 				+ "\r\n";
+			script += escape_cmd(std::format("set \"CPL_SHORTCUT_INSTALL_FOLDER={}\"",
+				std::string{ install_folder.begin(), install_folder.end() })) + "\r\n";
 			if (utils::steam::under_wine())
 			{
 				script += std::format("rem If the launcher was moved since it last ran, use {}, a hard link to it.\r\n"
@@ -172,7 +175,12 @@ namespace steam_shortcuts
 				script += "if not exist \"%launcher%\" for /f \"delims=\" %%p in ('" + find_launcher_command()
 					+ " 2^>nul') do set \"launcher=%%p\"\r\n";
 			}
-			script += std::format("if exist \"%launcher%\" \"%launcher%\" --headless {} || exit /b 1\r\n", game.id);
+			if (!config::info.plutonium_install_path.empty())
+			{
+				script += "if not exist \"%launcher%\" (echo Open the launcher to refresh this shortcut. & exit /b 1)\r\n";
+			}
+			script += std::format("if exist \"%launcher%\" (\"%launcher%\" --headless {} || exit /b 1)\r\n", game.id);
+			script += "pushd \"%CPL_SHORTCUT_INSTALL_FOLDER%\" || exit /b 1\r\n";
 			const std::string standard = "\"bin\\plutonium-bootstrapper-win32.exe\"";
 			const auto target = settings.compatibility_mode
 				? std::format("\"bin\\{}\"", game.vanilla_binary_name) : standard;
@@ -197,6 +205,7 @@ namespace steam_shortcuts
 				game.binary_name, quote_argument(batch_path(settings.install_path)),
 				quote_argument(config::info.username), settings.additional_args);
 			script += target + " " + escape_cmd(args) + "\r\n";
+			script += "set \"result=%errorlevel%\"\r\npopd\r\nexit /b %result%\r\n";
 
 			if (utils::io::read_file(path.wstring()) == script)
 			{
@@ -218,7 +227,7 @@ namespace steam_shortcuts
 
 		void sync_games()
 		{
-			const auto oldstable = utils::plutonium::get_appdata_path();
+			const auto launcher_data = utils::plutonium::get_launcher_data_path();
 			const auto& games = config::info.games;
 			std::vector<utils::steam::shortcut> shortcuts;
 			std::vector<std::filesystem::path> disabled_batches;
@@ -226,7 +235,7 @@ namespace steam_shortcuts
 			for (const auto* game : launcher::get()->get_supported_games())
 			{
 				const auto batch = std::format("pluto-oldstable-{}.bat", game->id);
-				const auto path = oldstable / batch;
+				const auto path = launcher_data / batch;
 				const auto settings = std::ranges::find(games, game->id, &config::game_settings::id);
 				const auto requested = settings != games.end() && settings->steam_shortcut;
 				const auto enabled = requested && !settings->install_path.empty();
@@ -245,11 +254,11 @@ namespace steam_shortcuts
 			const auto any_enabled = std::ranges::any_of(shortcuts, &utils::steam::shortcut::enabled);
 			if (any_enabled)
 			{
-				write_launcher_link(oldstable / launcher_link());
+				write_launcher_link(launcher_data / launcher_link());
 			}
 			if (!disabled_batches.empty() || any_enabled)
 			{
-				utils::steam::sync_shortcuts(oldstable, shortcuts);
+				utils::steam::sync_shortcuts(launcher_data, shortcuts);
 				for (const auto& path : disabled_batches)
 				{
 					std::filesystem::remove(path);
@@ -257,7 +266,7 @@ namespace steam_shortcuts
 				if (!any_enabled)
 				{
 					std::error_code error;
-					std::filesystem::remove(oldstable / launcher_link(), error);
+					std::filesystem::remove(launcher_data / launcher_link(), error);
 				}
 			}
 			if (missing_folder)
@@ -269,7 +278,7 @@ namespace steam_shortcuts
 
 	void refresh_launcher_link()
 	{
-		const auto path = utils::plutonium::get_appdata_path() / launcher_link();
+		const auto path = utils::plutonium::get_launcher_data_path() / launcher_link();
 		if (std::filesystem::exists(path))
 		{
 			write_launcher_link(path);

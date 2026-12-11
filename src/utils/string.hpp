@@ -21,6 +21,8 @@ namespace utils::string
 
 	std::string convert(const std::wstring& wstr);
 	std::wstring convert(const std::string& str);
+	std::wstring from_utf8(std::string_view text);
+	std::string to_utf8(std::wstring_view text);
 
 	std::string replace(std::string str, const std::string& from, const std::string& to);
 

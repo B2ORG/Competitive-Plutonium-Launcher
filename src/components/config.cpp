@@ -13,7 +13,7 @@ namespace config
 	{
 		std::filesystem::path get_config_path()
 		{
-			return utils::plutonium::get_appdata_path() / "launcher-config.json";
+			return utils::plutonium::get_launcher_data_path() / "launcher-config.json";
 		}
 	}
 
@@ -32,16 +32,26 @@ namespace config
 
 	bool save()
 	{
-		try
-		{
-			const auto path = get_config_path();
-			const auto json = JS::serializeStruct(info);
-			return utils::io::write_file(path, json);
-		}
-		catch (const std::filesystem::filesystem_error&)
+		const auto path = get_config_path();
+		const auto json = JS::serializeStruct(info);
+		auto temp = path;
+		temp += std::format(".{}.tmp", GetCurrentProcessId());
+		std::error_code error;
+		std::filesystem::create_directories(path.parent_path(), error);
+		if (error)
 		{
 			return false;
 		}
+
+		std::ofstream file(temp, std::ios::binary | std::ios::trunc);
+		file.write(json.data(), static_cast<std::streamsize>(json.size()));
+		file.close();
+		if (file && MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+		{
+			return true;
+		}
+		std::filesystem::remove(temp, error);
+		return false;
 	}
 
 	bool load()
