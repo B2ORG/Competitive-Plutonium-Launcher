@@ -137,7 +137,7 @@ namespace utils::io
 		{
 			stream.write(data.data(), static_cast<std::streamsize>(data.size()));
 			stream.close();
-			return true;
+			return stream.good();
 		}
 
 		return false;

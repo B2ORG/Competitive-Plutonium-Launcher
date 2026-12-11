@@ -23,7 +23,7 @@ namespace bootstrapper
 	{
 		std::filesystem::path get_bin_path()
 		{
-			return utils::plutonium::get_appdata_path() / "bin";
+			return utils::plutonium::get_install_path() / "bin";
 		}
 
 		bool has_content(const std::filesystem::path& path)
@@ -40,42 +40,35 @@ namespace bootstrapper
 
 			if (std::filesystem::exists(path))
 			{
-				printf("bootstrapper: renaming \"%s\" -> \"%s\"\n",
-					path.generic_string().c_str(), new_path.generic_string().c_str());
+				printf("bootstrapper: renaming \"%ls\" -> \"%ls\"\n",
+					path.c_str(), new_path.c_str());
 				std::filesystem::rename(path, new_path);
 			}
 			else
 			{
-				printf("bootstrapper: cannot rename, \"%s\" does not exist\n", path.generic_string().c_str());
+				printf("bootstrapper: cannot rename, \"%ls\" does not exist\n", path.c_str());
 			}
 		}
 
 		bool launch(const std::filesystem::path& bootstrapper_path, const config::game_settings& settings,
 			const std::string& binary_name, const std::string& username)
 		{
-			const auto working_dir = utils::plutonium::get_appdata_path();
-			const auto working_dir_str = working_dir.generic_string();
-
-			const auto& install_path = settings.install_path;
+			const auto working_dir = utils::plutonium::get_install_path();
 
 			auto launch_cmd = std::format(
-				"\"{}\" {} \"{}\" -lan +name \"{}\" {} {}",
-				bootstrapper_path.generic_string(),
-				binary_name,
-				install_path,
-				username,
-				"+set cg_flashScriptHashes 1 +set cg_drawIdentifier 1",
-				settings.additional_args
-			);
+				L"\"{}\" {} \"{}\" -lan +name \"{}\" +set cg_flashScriptHashes 1 +set cg_drawIdentifier 1 {}",
+				bootstrapper_path.native(), utils::string::from_utf8(binary_name),
+				utils::string::from_utf8(settings.install_path), utils::string::from_utf8(username),
+				utils::string::from_utf8(settings.additional_args));
 
-			printf("Command: %s\n", launch_cmd.c_str());
+			printf("Command: %ls\n", launch_cmd.c_str());
 
-			STARTUPINFO si{};
+			STARTUPINFOW si{};
 			PROCESS_INFORMATION pi{};
 			si.cb = sizeof(si);
 
-			if (!CreateProcessA(nullptr, launch_cmd.data(), nullptr, nullptr, false, NULL, nullptr,
-				working_dir_str.c_str(),
+			if (!CreateProcessW(bootstrapper_path.c_str(), launch_cmd.data(), nullptr, nullptr, false, NULL, nullptr,
+				working_dir.c_str(),
 				&si, &pi))
 			{
 				printf("Failed to start the game (error %lu)\n", GetLastError());
@@ -105,8 +98,8 @@ namespace bootstrapper
 
 			if (utils::io::file_exists(path))
 			{
-				printf("bootstrapper: restoring \"%s\" -> \"%s\"\n",
-					path.generic_string().c_str(), new_path.generic_string().c_str());
+				printf("bootstrapper: restoring \"%ls\" -> \"%ls\"\n",
+					path.c_str(), new_path.c_str());
 				std::filesystem::rename(path, new_path);
 				found = true;
 				break;
@@ -121,7 +114,8 @@ namespace bootstrapper
 
 	bool can_launch(const launcher::game& game)
 	{
-		if (updater::pluto::updating() || updater::pluto::needs_recovery())
+		if (updater::pluto::updating() || updater::pluto::needs_recovery()
+			|| utils::plutonium::install_path_error())
 		{
 			return false;
 		}
@@ -130,13 +124,18 @@ namespace bootstrapper
 			return true;
 		}
 
-		const auto base = utils::plutonium::get_appdata_path();
+		const auto base = utils::plutonium::get_install_path();
 		if (!has_content(base / "games" / (game.binary_name + ".exe")))
 		{
 			return false;
 		}
 
-		const auto bin = base / "bin";
+		return has_client(base);
+	}
+
+	bool has_client(const std::filesystem::path& install_path)
+	{
+		const auto bin = install_path / "bin";
 		return has_content(bin / ORIGINAL_BOOTSTRAPPER_NAME)
 			|| std::ranges::any_of(launcher::get()->get_supported_games(), [&](const auto* supported)
 		{
@@ -162,11 +161,11 @@ namespace bootstrapper
 				const auto steam_path =
 					library / "steamapps" / "common" / game->steam_folder_name;
 
-				printf("Steam folder: %s\n", steam_path.generic_string().c_str());
+				printf("Steam folder: %ls\n", steam_path.c_str());
 
 				if (utils::io::directory_exists(steam_path))
 				{
-					game_settings.install_path = steam_path.generic_string();
+					game_settings.install_path = utils::string::to_utf8(steam_path.generic_wstring());
 					config::save();
 					if (game_settings.steam_shortcut)
 					{
@@ -193,6 +192,8 @@ namespace bootstrapper
 		{
 			try
 			{
+				utils::plutonium::require_install_path();
+
 				if (online)
 				{
 					if (auto_patch_updates)
@@ -220,6 +221,7 @@ namespace bootstrapper
 					return;
 				}
 
+				utils::plutonium::require_install_path();
 				restore_name();
 
 				if (settings.compatibility_mode)

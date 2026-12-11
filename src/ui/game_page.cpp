@@ -10,6 +10,7 @@
 #include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
+#include <utils/plutonium.hpp>
 
 namespace game_page
 {
@@ -20,6 +21,10 @@ namespace game_page
 		constexpr auto button_height = 50.0f;
 		constexpr auto play_width = 175.0f;
 		constexpr auto button_gap = 12.0f;
+		constexpr auto twitch_button_height = 38.0f;
+		constexpr auto twitch_button_padding = 20.0f;
+		constexpr auto twitch_font_size = 16.0f;
+		constexpr auto twitch_label = "Watch competitive players here!";
 		const auto x_pos = game_list::sidebar_width + padding;
 
 		draw::button play_button("##play", { play_width, button_height });
@@ -93,9 +98,10 @@ namespace game_page
 
 		void draw_play_button(float buttons_y)
 		{
-			const bool disabled = updater::pluto::updating() || overlay::busy();
+			const auto* path_error = utils::plutonium::install_path_error();
+			const bool disabled = path_error || updater::pluto::updating() || overlay::busy();
 			const bool failed = updater::pluto::failed();
-			const bool retry_only = failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
+			const bool retry_only = !path_error && failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
 			const auto text = retry_only ? "RETRY UPDATE" : "PLAY";
 			const auto font_size = retry_only ? 18.0f : 25.0f;
 
@@ -125,16 +131,16 @@ namespace game_page
 				}
 			}
 
-			if (failed)
+			if (path_error || failed)
 			{
 				const auto status_y = buttons_y + button_height + 8.0f;
-				const auto status = updater::pluto::needs_recovery()
-					? "Plutonium recovery incomplete"
-					: "Plutonium update failed";
+				const auto status = path_error ? path_error : updater::pluto::needs_recovery()
+					? "Plutonium recovery incomplete" : !launcher::get()->online_
+					? "Plutonium needs an internet connection to update" : "Plutonium update failed";
 				draw::text(fonts::font_type::regular, 16.0f, { x_pos, status_y },
 					IM_COL32(255, 190, 90, 255), status);
 
-				if (!retry_only)
+				if (!path_error && !retry_only)
 				{
 					const auto width = draw::text_size(fonts::font_type::regular, 16.0f, status).x;
 					ImGui::SetCursorScreenPos({ x_pos + width + 10.0f, status_y });
@@ -167,6 +173,30 @@ namespace game_page
 			}
 		}
 
+		float twitch_button_width()
+		{
+			return draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label).x
+				+ twitch_button_padding * 2.0f;
+		}
+
+		void draw_twitch_button(const ImVec2 pos, const std::wstring& url)
+		{
+			draw::button twitch_button("##twitch_category", { twitch_button_width(), twitch_button_height });
+			const auto button = twitch_button.place(pos);
+			const auto text = draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label);
+
+			draw::rect_filled(button.min, button.max,
+				button.hovered ? IM_COL32(119, 62, 215, 255) : IM_COL32(105, 47, 199, 255), 5.0f);
+			draw::text_centered_y(fonts::font_type::bold, twitch_font_size,
+				std::floor((button.min.x + button.max.x - text.x) * 0.5f),
+				(button.min.y + button.max.y) * 0.5f, IM_COL32_WHITE, twitch_label);
+
+			if (button.clicked && url.starts_with(L"https://"))
+			{
+				ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+			}
+		}
+
 		void draw_game_info(float name_y)
 		{
 			auto* game = launcher::get()->current_game_;
@@ -187,7 +217,8 @@ namespace game_page
 
 	void draw()
 	{
-		if (!launcher::get()->current_game_)
+		const auto* game = launcher::get()->current_game_;
+		if (!game)
 		{
 			return;
 		}
@@ -203,9 +234,17 @@ namespace game_page
 		draw_play_button(buttons_y);
 		draw_settings_button(buttons_y);
 
+		// bottom right corner, level with the bottom of the play button
+		const auto right = origin.x + size.x - padding;
+		const auto bottom = origin.y + size.y - padding;
+		const ImVec2 twitch_pos{ right - twitch_button_width(), bottom - twitch_button_height };
+		draw_twitch_button(twitch_pos, game->twitch_category_url);
+
 		if (launcher::get()->online_)
 		{
-			tools_list::draw(origin, size);
+			// the tools panel keeps its top right spot and stops above the twitch button
+			const ImVec2 tools_pos{ right - tools_list::panel_width, origin.y + padding };
+			tools_list::draw(tools_pos, twitch_pos.y - button_gap - tools_pos.y);
 		}
 	}
 }

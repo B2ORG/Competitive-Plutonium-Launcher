@@ -162,7 +162,7 @@ namespace tools
 
 		std::filesystem::path get_manifest_path(const tool& t)
 		{
-			auto path = utils::plutonium::get_appdata_path() / t.install_path;
+			auto path = utils::plutonium::get_install_path() / t.install_path;
 			path += ".manifest";
 			return path;
 		}
@@ -221,7 +221,7 @@ namespace tools
 
 		void remove_extracted(const tool& t)
 		{
-			const auto root = utils::plutonium::get_appdata_path() / t.extract_path;
+			const auto root = utils::plutonium::get_install_path() / t.extract_path;
 
 			std::error_code ec;
 
@@ -280,7 +280,7 @@ namespace tools
 
 		bool is_installed(const tool& t)
 		{
-			const auto appdata = utils::plutonium::get_appdata_path();
+			const auto appdata = utils::plutonium::get_install_path();
 
 			if (!utils::io::file_exists(appdata / t.install_path))
 			{
@@ -293,7 +293,7 @@ namespace tools
 
 		void remove_tool(const tool& t)
 		{
-			const auto appdata = utils::plutonium::get_appdata_path();
+			const auto appdata = utils::plutonium::get_install_path();
 
 			if (is_archive(t))
 			{
@@ -328,7 +328,7 @@ namespace tools
 			std::vector<local_tool>& locals,
 			std::vector<std::string>& wanted)
 		{
-			const auto appdata = utils::plutonium::get_appdata_path();
+			const auto appdata = utils::plutonium::get_install_path();
 
 			for (const auto& t : registered_tools)
 			{
@@ -422,7 +422,7 @@ namespace tools
 			const overlay::progress& progress)
 		{
 			auto staging =
-				utils::plutonium::get_appdata_path() / t.extract_path;
+				utils::plutonium::get_install_path() / t.extract_path;
 
 			staging += ".extract";
 
@@ -460,8 +460,9 @@ namespace tools
 			const overlay::progress& progress)
 		{
 			const std::lock_guard download_lock(get_download_mutex());
+			utils::plutonium::require_install_path();
 
-			const auto appdata = utils::plutonium::get_appdata_path();
+			const auto appdata = utils::plutonium::get_install_path();
 			const auto destination = appdata / t.install_path;
 
 			auto temp = destination;
@@ -507,6 +508,7 @@ namespace tools
 					throw std::runtime_error("Downloaded file failed hash verification");
 				}
 
+				utils::plutonium::require_install_path();
 				std::filesystem::path staging;
 				std::vector<std::filesystem::path> extracted;
 
@@ -530,6 +532,7 @@ namespace tools
 				{
 					try
 					{
+						utils::plutonium::require_install_path();
 						remove_extracted(t);
 
 						merge_directory(staging,
@@ -745,6 +748,10 @@ namespace tools
 	std::vector<tool_info> get_tools(const std::string& game_id)
 	{
 		const std::lock_guard files_lock(get_files_mutex());
+		if (utils::plutonium::install_path_error())
+		{
+			return {};
+		}
 
 		std::vector<local_tool> locals;
 		std::vector<std::string> wanted;
@@ -829,7 +836,10 @@ namespace tools
 	void uninstall(const tool& t)
 	{
 		const std::lock_guard lock(get_files_mutex());
-		remove_tool(t);
+		if (!utils::plutonium::install_path_error())
+		{
+			remove_tool(t);
+		}
 	}
 
 	void download(const tool& t)
@@ -880,6 +890,10 @@ namespace tools
 
 		{
 			const std::lock_guard lock(get_files_mutex());
+			if (utils::plutonium::install_path_error())
+			{
+				return;
+			}
 			gather_locals(game_id, locals, wanted);
 		}
 

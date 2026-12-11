@@ -21,15 +21,17 @@ namespace config
 		bool auto_patch_updates = true;
 		bool close_on_launch = true;
 		bool show_debug_console = false;
+		std::string plutonium_install_path;
 
 		JS_OBJ(username, last_game, games, show_startup_cinematic,
-			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console);
+			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console,
+			plutonium_install_path);
 	};
 
 	extern user_config info;
 
 	game_settings& get_game_settings(const std::string& id);
 
-	void save();
+	bool save();
 	bool load();
 }
