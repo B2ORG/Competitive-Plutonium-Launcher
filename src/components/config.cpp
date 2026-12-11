@@ -49,8 +49,13 @@ namespace config
 		const auto path = get_config_path();
 		if (!utils::io::file_exists(path))
 		{
-			save();
-			launcher::get()->first_start_ = true;
+			auto* l = launcher::get();
+			l->first_start_ = true;
+			// A self-update can restart the graphical launcher before the name prompt.
+			if (l->headless_)
+			{
+				save();
+			}
 			return true;
 		}
 
