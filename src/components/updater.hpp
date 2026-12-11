@@ -35,6 +35,9 @@ namespace updater
 		bool updating();
 		bool failed();
 		bool needs_recovery();
+
+		// Plutonium core revision of the install (e.g. 5369), 0 while unknown.
+		unsigned int revision();
 	}
 
 	namespace self
