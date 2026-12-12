@@ -157,7 +157,7 @@ namespace utils::string
 		return result;
 	}
 
-	std::wstring from_utf8(const std::string& text)
+	std::wstring from_utf8(const std::string_view text)
 	{
 		if (text.empty())
 		{
@@ -170,27 +170,29 @@ namespace utils::string
 		auto length = MultiByteToWideChar(code_page, flags, text.data(), size, nullptr, 0);
 		if (!length)
 		{
+			// Older settings can contain a game folder stored in the system code page.
 			code_page = CP_ACP;
 			flags = 0;
 			length = MultiByteToWideChar(code_page, flags, text.data(), size, nullptr, 0);
 		}
 
 		std::wstring result(length, L'\0');
-		MultiByteToWideChar(code_page, flags, text.data(), size, result.data(), length);
+		if (length)
+		{
+			MultiByteToWideChar(code_page, flags, text.data(), size, result.data(), length);
+		}
 		return result;
 	}
 
 	std::string to_utf8(const std::wstring_view text)
 	{
-		if (text.empty())
-		{
-			return {};
-		}
-
 		const auto size = static_cast<int>(text.size());
 		const auto length = WideCharToMultiByte(CP_UTF8, 0, text.data(), size, nullptr, 0, nullptr, nullptr);
 		std::string result(length, '\0');
-		WideCharToMultiByte(CP_UTF8, 0, text.data(), size, result.data(), length, nullptr, nullptr);
+		if (length)
+		{
+			WideCharToMultiByte(CP_UTF8, 0, text.data(), size, result.data(), length, nullptr, nullptr);
+		}
 		return result;
 	}
 

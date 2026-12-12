@@ -91,23 +91,39 @@ namespace dxvk
 		}
 
 		// The release list is fetched once per launcher run, GitHub limits unauthenticated requests.
-		std::string get_release_list(const overlay::progress& progress)
+		const std::string& get_release_list(const overlay::progress& progress)
 		{
 			static std::mutex mutex;
-			static std::string cached;
+			static std::optional<std::string> cached;
+			static std::exception_ptr failure;
 
 			const std::lock_guard lock(mutex);
-			if (cached.empty())
+			if (failure)
 			{
-				cached = fetch(std::string{ release_api }, "Checking DXVK releases...", 4 * 1024 * 1024, progress);
+				std::rethrow_exception(failure);
 			}
-			return cached;
+			if (!cached)
+			{
+				try
+				{
+					cached = fetch(std::string{ release_api }, "Checking DXVK releases...", 4 * 1024 * 1024, progress);
+				}
+				catch (...)
+				{
+					if (!progress.cancelled())
+					{
+						failure = std::current_exception();
+					}
+					throw;
+				}
+			}
+			return *cached;
 		}
 
 		// Newest stable release whose tag is v<major>.*, e.g. v3.2 for "3.x" or v1.10.3 for "1.x".
 		release get_release(const char major, const overlay::progress& progress)
 		{
-			const auto body = get_release_list(progress);
+			const auto& body = get_release_list(progress);
 			rapidjson::Document json;
 			if (json.Parse(body.data(), body.size()).HasParseError() || !json.IsArray())
 			{
@@ -590,53 +606,6 @@ namespace dxvk
 			}
 		}
 
-		// Removes owned DLLs outside the folder this profile uses, and from that folder too when
-		// the profile has no DXVK. The profile's own folder always follows its own choice.
-		void clean_previous_folders(game_state& state, const std::string& game_id, const std::string& current_folder,
-			const bool keep_current, const std::unordered_set<std::string>& set_aside)
-		{
-			std::unordered_set<std::string> folders;
-			for (const auto& item : state.files)
-			{
-				if (item.folder != current_folder || !keep_current)
-				{
-					folders.insert(item.folder);
-				}
-			}
-			if (folders.empty())
-			{
-				return;
-			}
-
-			// without the full list of profiles, only this profile's own folder is cleaned
-			const auto in_use = folders_in_use(game_id);
-			std::erase_if(folders, [&](const std::string& folder)
-			{
-				return folder != current_folder && (!in_use || in_use->contains(folder));
-			});
-
-			for (const auto& folder : folders)
-			{
-				const auto path = utils::io::path_from_utf8(folder);
-				std::error_code error;
-				if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
-				{
-					// Keep the record in case a drive is disconnected or the folder is temporarily gone.
-					continue;
-				}
-				auto file = open_dll(path / dll_name);
-				if (find_owner(state, folder, file))
-				{
-					erase_dll(file);
-					printf("dxvk: removed launcher-installed d3d9.dll from %s\n", folder.c_str());
-				}
-				std::erase_if(state.files, [&](const installed_dll& item)
-				{
-					return item.folder == folder && !set_aside.contains(item.file_id);
-				});
-			}
-		}
-
 		struct set_aside_dlls
 		{
 			// ownership records of set-aside DLLs that are still there, they stay recorded
@@ -650,15 +619,33 @@ namespace dxvk
 		set_aside_dlls recover_previous_dll(game_state& state, const std::filesystem::path& directory)
 		{
 			set_aside_dlls result;
+			const auto keep_unidentified = [&]
+			{
+				// A sharing violation can prevent opening the file before we know its identity.
+				const auto folder = utils::io::path_to_utf8(directory);
+				for (const auto& item : state.files)
+				{
+					if (item.folder == folder)
+					{
+						result.kept.insert(item.file_id);
+					}
+				}
+			};
 			std::vector<std::filesystem::path> leftovers;
 			std::error_code ec;
-			for (const auto& entry : std::filesystem::directory_iterator(directory, ec))
+			const std::filesystem::directory_iterator end;
+			for (std::filesystem::directory_iterator it(directory, ec); !ec && it != end; it.increment(ec))
 			{
+				const auto& entry = *it;
 				const auto name = entry.path().filename().native();
 				if (name.starts_with(L".launcher-dxvk-previous") && name.ends_with(L".tmp"))
 				{
 					leftovers.push_back(entry.path());
 				}
+			}
+			if (ec)
+			{
+				keep_unidentified();
 			}
 
 			for (const auto& path : leftovers)
@@ -697,7 +684,11 @@ namespace dxvk
 				}
 				catch (const std::exception& e)
 				{
-					if (!id.empty())
+					if (id.empty())
+					{
+						keep_unidentified();
+					}
+					else
 					{
 						result.kept.insert(id);
 					}
@@ -705,6 +696,55 @@ namespace dxvk
 				}
 			}
 			return result;
+		}
+
+		// Removes owned DLLs outside the folder this profile uses, and from that folder too when
+		// the profile has no DXVK. The profile's own folder always follows its own choice.
+		void clean_previous_folders(game_state& state, const std::string& game_id, const std::string& current_folder,
+			const bool keep_current, const std::unordered_set<std::string>& set_aside)
+		{
+			std::unordered_set<std::string> folders;
+			for (const auto& item : state.files)
+			{
+				if (item.folder != current_folder || !keep_current)
+				{
+					folders.insert(item.folder);
+				}
+			}
+			if (folders.empty())
+			{
+				return;
+			}
+
+			// without the full list of profiles, only this profile's own folder is cleaned
+			const auto in_use = folders_in_use(game_id);
+			std::erase_if(folders, [&](const std::string& folder)
+			{
+				return folder != current_folder && (!in_use || in_use->contains(folder));
+			});
+
+			for (const auto& folder : folders)
+			{
+				const auto path = utils::io::path_from_utf8(folder);
+				std::error_code error;
+				if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
+				{
+					// Keep the record in case a drive is disconnected or the folder is temporarily gone.
+					continue;
+				}
+				const auto previous = folder == current_folder ? set_aside_dlls{} : recover_previous_dll(state, path);
+				auto file = open_dll(path / dll_name);
+				if (find_owner(state, folder, file))
+				{
+					erase_dll(file);
+					printf("dxvk: removed launcher-installed d3d9.dll from %s\n", folder.c_str());
+				}
+				std::erase_if(state.files, [&](const installed_dll& item)
+				{
+					return item.folder == folder && !set_aside.contains(item.file_id)
+						&& !previous.kept.contains(item.file_id);
+				});
+			}
 		}
 
 		std::filesystem::path get_state_path(const std::string& game_id)

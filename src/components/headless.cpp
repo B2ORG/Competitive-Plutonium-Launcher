@@ -15,6 +15,8 @@
 #include <utils/string.hpp>
 
 #include <charconv>
+#include <cstdlib>
+#include <memory>
 #include <optional>
 
 namespace headless
@@ -195,6 +197,19 @@ namespace headless
 				return fail(install_folder_problem(error));
 			}
 
+			if (!args.profile)
+			{
+				// Legacy batches start the game themselves from a fixed folder after --headless returns.
+				wchar_t* folder = nullptr;
+				const auto read_error = _wdupenv_s(&folder, nullptr, L"CPL_SHORTCUT_INSTALL_FOLDER");
+				const std::unique_ptr<wchar_t, decltype(&std::free)> shortcut_folder(folder, std::free);
+				if (read_error || (shortcut_folder
+					&& !utils::plutonium::same_install_path(shortcut_folder.get(), utils::plutonium::get_install_path())))
+				{
+					return fail("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
+				}
+			}
+
 			// a self update replaced this exe, so the link has to follow the new file
 			steam_shortcuts::refresh_launcher_link();
 
@@ -248,6 +263,12 @@ namespace headless
 			if (const auto* error = utils::plutonium::install_path_error())
 			{
 				return fail(install_folder_problem(error));
+			}
+
+			if (updater::pluto::failed() && !bootstrapper::has_client(utils::plutonium::get_install_path()))
+			{
+				return fail(install_folder_problem(l->online_ ? "The Plutonium client could not be downloaded."
+					: "Plutonium needs an internet connection to update."));
 			}
 
 			if (game && !bootstrapper::can_launch(*game))

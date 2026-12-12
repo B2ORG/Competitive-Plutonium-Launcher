@@ -8,8 +8,8 @@
 #include "components/window.hpp"
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
-#include "components/updater.hpp"
 #include "components/dxvk.hpp"
+#include "components/updater.hpp"
 #include "components/tools.hpp"
 
 #include <utils/dialog.hpp>
@@ -35,7 +35,7 @@ namespace settings
 		std::string page_subtitle;
 		ImU32 page_title_color = IM_COL32_WHITE;
 
-		void show_install_error(const std::string& message)
+		void show_install_error(const std::string_view message)
 		{
 			MessageBoxW(window::window_handle, utils::string::from_utf8(message).c_str(),
 				L"Plutonium Install Folder", MB_OK | MB_ICONWARNING);
@@ -68,13 +68,21 @@ namespace settings
 				return new_install::declined;
 			}
 
-			std::filesystem::create_directory(folder / "bin", error);
-			if (!error)
-			{
-				std::filesystem::create_directory(folder / "storage", error);
-			}
+			const auto bin = folder / "bin";
+			const auto storage = folder / "storage";
+			const auto made_bin = std::filesystem::create_directory(bin, error);
+			const auto made_storage = !error && std::filesystem::create_directory(storage, error);
 			if (error || utils::plutonium::install_path_error(folder))
 			{
+				// Leave existing directories alone and remove only empty directories we just created.
+				if (made_storage)
+				{
+					std::filesystem::remove(storage, error);
+				}
+				if (made_bin)
+				{
+					std::filesystem::remove(bin, error);
+				}
 				show_install_error("Could not create the bin and storage folders in it. Check that the folder is writable.");
 				return new_install::failed;
 			}
@@ -132,6 +140,8 @@ namespace settings
 			tools::queue_reconcile();
 		}
 
+		void reset_install_folder();
+
 		void browse_install_folder()
 		{
 			if (!can_change_install_folder())
@@ -148,7 +158,7 @@ namespace settings
 			// picking the default folder means "Default", not a custom path that happens to match it
 			if (utils::plutonium::same_install_path(*folder, utils::plutonium::get_launcher_data_path()))
 			{
-				set_install_folder({});
+				reset_install_folder();
 				return;
 			}
 			if (const auto* error = utils::plutonium::install_path_error(*folder))
