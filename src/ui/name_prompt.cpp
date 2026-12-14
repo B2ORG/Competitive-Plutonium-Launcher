@@ -1,12 +1,14 @@
 #include <std_include.hpp>
 
 #include "name_prompt.hpp"
+#include "popup.hpp"
 #include "title_bar.hpp"
 
-#include "components/steam_shortcuts.hpp"
 #include "components/window.hpp"
 
-#include <utils/imgui/draw.hpp>
+#include "components/steam_shortcuts.hpp"
+
+#include <utils/imgui/fonts.hpp>
 
 namespace name_prompt
 {
@@ -16,23 +18,6 @@ namespace name_prompt
 
 		std::array<char, 512> name_buffer{};
 		bool can_skip = false;
-
-		bool draw_button(const char* label, const float width, const ImU32 normal, const ImU32 hovered,
-			const bool enabled = true)
-		{
-			ImGui::BeginDisabled(!enabled);
-			draw::button button(label, { width, 36.0f });
-			const auto item = button.place(ImGui::GetCursorScreenPos());
-			ImGui::EndDisabled();
-
-			const auto background = !enabled ? IM_COL32(255, 255, 255, 15) : (item.hovered ? hovered : normal);
-			draw::rect_filled(item.min, item.max, background, 6.0f);
-			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
-			draw::text_centered_y(fonts::font_type::bold, 15.0f,
-				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
-				(item.min.y + item.max.y) * 0.5f, enabled ? IM_COL32_WHITE : IM_COL32(150, 150, 150, 255), label);
-			return item.clicked;
-		}
 
 		void open()
 		{
@@ -62,14 +47,11 @@ namespace name_prompt
 			std::string username = name_buffer.data();
 			utils::string::trim(username);
 
-			const auto save_clicked = draw_button("SAVE", 110.0f,
-				IM_COL32(59, 130, 246, 200), IM_COL32(88, 152, 255, 255), !username.empty());
-			bool skip_clicked = false;
-			if (can_skip)
-			{
-				ImGui::SameLine();
-				skip_clicked = draw_button("SKIP", 90.0f, IM_COL32(255, 255, 255, 35), IM_COL32(255, 255, 255, 60));
-			}
+			const auto buttons = ImGui::GetCursorScreenPos();
+			const auto save_clicked = popup::button("##save_name", buttons, 110.0f, "SAVE",
+				popup::primary, !username.empty());
+			const auto skip_clicked = can_skip
+				&& popup::button("##skip_name", { buttons.x + 118.0f, buttons.y }, 90.0f, "SKIP");
 
 			const auto enter_pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false)
 				|| ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
@@ -85,7 +67,9 @@ namespace name_prompt
 			}
 			if (!config::save())
 			{
-				MessageBoxW(window::window_handle, L"Your name could not be saved.",
+				// the name still applies to this session
+				const auto message = std::format("Your name could not be saved.\n\n{}", config::save_error());
+				MessageBoxW(window::window_handle, utils::string::from_utf8(message).c_str(),
 					L"In-game name", MB_OK | MB_ICONWARNING);
 			}
 			else if (save)
@@ -112,16 +96,11 @@ namespace name_prompt
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 6.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 8.0f, 14.0f });
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, { 12.0f, 9.0f });
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-		ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(17, 24, 38, 255));
-		ImGui::PushStyleColor(ImGuiCol_Border, title_bar::border_color);
-		ImGui::PushStyleColor(ImGuiCol_Separator, IM_COL32(255, 255, 255, 25));
-		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(255, 255, 255, 15));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(255, 255, 255, 30));
-		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(255, 255, 255, 30));
-		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32(0, 0, 0, 150));
+		ImGui::PushStyleColor(ImGuiCol_PopupBg, popup::background_color);
+		ImGui::PushStyleColor(ImGuiCol_Separator, popup::separator_color);
+		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, popup::overlay_color);
+		// also gives the window its border color
+		popup::push_field_style();
 
 		bool dismissed = false;
 		constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
@@ -136,8 +115,9 @@ namespace name_prompt
 			ImGui::EndPopup();
 		}
 
-		ImGui::PopStyleColor(7);
-		ImGui::PopStyleVar(7);
+		popup::pop_field_style();
+		ImGui::PopStyleColor(3);
+		ImGui::PopStyleVar(4);
 		return dismissed;
 	}
 }

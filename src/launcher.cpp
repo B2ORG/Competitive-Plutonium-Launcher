@@ -8,6 +8,7 @@
 #include "components/migrator.hpp"
 #include "components/steam_shortcuts.hpp"
 #include "components/dxvk.hpp"
+#include "components/tools.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
@@ -15,6 +16,7 @@
 #include "ui/game_page.hpp"
 #include "ui/name_prompt.hpp"
 #include "ui/settings.hpp"
+#include "ui/profiles.hpp"
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
@@ -87,6 +89,7 @@ namespace launcher
 			// after the Plutonium update has started, so it gets the background slot first
 			if (!pluto_update_pending)
 			{
+				tools::run_queued();
 				dxvk::run_queued();
 			}
 
@@ -121,6 +124,7 @@ namespace launcher
 							ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
 							game_page::draw();
 							settings::draw();
+							profiles_ui::draw();
 						}
 						else if (!overlay::busy())
 						{
@@ -134,21 +138,12 @@ namespace launcher
 			ImGui::End();
 			ImGui::PopStyleVar(2);
 		}
+	}
 
-		void set_game_selection(const std::string& id)
-		{
-			for (const auto& game : supported_games)
-			{
-				if (game->id == id)
-				{
-					get()->current_game_ = game;
-					return;
-				}
-			}
-
-			// default to the first game
-			get()->current_game_ = supported_games.at(0);
-		}
+	void set_game_selection(const std::string& id)
+	{
+		const auto it = std::ranges::find(supported_games, id, &game::id);
+		get()->current_game_ = it == supported_games.end() ? supported_games.front() : *it;
 	}
 
 	std::vector<game*> launcher::get_supported_games()
@@ -178,6 +173,7 @@ namespace launcher
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
 		steam_shortcuts::sync();
+		tools::queue_reconcile();
 		dxvk::queue_startup();
 
 		// copy over the player's configs

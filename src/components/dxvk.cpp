@@ -2,6 +2,7 @@
 
 #include "dxvk.hpp"
 
+#include "profiles.hpp"
 #include "ui/overlay.hpp"
 #include <utils/finally.hpp>
 #include <utils/http.hpp>
@@ -453,17 +454,6 @@ namespace dxvk
 			return sha256(bytes) == candidate->hash ? &*candidate : nullptr;
 		}
 
-		std::filesystem::path path_from_utf8(const std::string& path)
-		{
-			return std::filesystem::path(std::u8string(path.begin(), path.end()));
-		}
-
-		std::string path_to_utf8(const std::filesystem::path& path)
-		{
-			const auto utf8 = path.u8string();
-			return std::string(utf8.begin(), utf8.end());
-		}
-
 		std::filesystem::path unique_path(const std::filesystem::path& directory, const std::string_view prefix)
 		{
 			GUID guid{};
@@ -556,7 +546,7 @@ namespace dxvk
 					throw file_error("Could not set aside DXVK's unreadable ownership records");
 				}
 				printf("dxvk: ownership records were unreadable, moved them to %s\n",
-					path_to_utf8(corrupt).c_str());
+					utils::io::path_to_utf8(corrupt).c_str());
 				return {};
 			}
 			return state;
@@ -579,6 +569,43 @@ namespace dxvk
 			saved = true;
 		}
 
+		std::string canonical_folder(const std::string& folder)
+		{
+			const auto path = utils::io::path_from_utf8(folder);
+			std::error_code error;
+			if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
+			{
+				return {};
+			}
+			const auto canonical = std::filesystem::canonical(path, error);
+			return error ? std::string{} : utils::io::path_to_utf8(canonical);
+		}
+
+		// Game folders where some profile has DXVK selected for this game. Profiles can share a
+		// folder or use different ones; a DLL another profile relies on stays in place.
+		// Empty when a profile can't be read, since its folders are then unknown.
+		std::optional<std::unordered_set<std::string>> folders_in_use(const std::string& game_id)
+		{
+			try
+			{
+				std::unordered_set<std::string> folders;
+				for (const auto& settings : profiles::read_all_settings())
+				{
+					const auto game = std::ranges::find(settings.games, game_id, &config::game_settings::id);
+					if (game != settings.games.end() && branch_major(game->dxvk_branch) != '\0')
+					{
+						folders.insert(canonical_folder(game->install_path));
+					}
+				}
+				return folders;
+			}
+			catch (const std::exception& e)
+			{
+				printf("dxvk: could not read the other profiles (%s), keeping their DLLs\n", e.what());
+				return std::nullopt;
+			}
+		}
+
 		struct set_aside_dlls
 		{
 			// ownership records of set-aside DLLs that are still there, they stay recorded
@@ -595,7 +622,7 @@ namespace dxvk
 			const auto keep_unidentified = [&]
 			{
 				// A sharing violation can prevent opening the file before we know its identity.
-				const auto folder = path_to_utf8(directory);
+				const auto folder = utils::io::path_to_utf8(directory);
 				for (const auto& item : state.files)
 				{
 					if (item.folder == folder)
@@ -647,7 +674,7 @@ namespace dxvk
 							result.kept.insert(id);
 							continue;
 						}
-						printf("dxvk: put back the previous d3d9.dll in %s\n", path_to_utf8(directory).c_str());
+						printf("dxvk: put back the previous d3d9.dll in %s\n", utils::io::path_to_utf8(directory).c_str());
 						continue;
 					}
 
@@ -665,13 +692,15 @@ namespace dxvk
 					{
 						result.kept.insert(id);
 					}
-					printf("dxvk: could not clean up %s: %s\n", path_to_utf8(path).c_str(), e.what());
+					printf("dxvk: could not clean up %s: %s\n", utils::io::path_to_utf8(path).c_str(), e.what());
 				}
 			}
 			return result;
 		}
 
-		void clean_previous_folders(game_state& state, const std::string& current_folder,
+		// Removes owned DLLs outside the folder this profile uses, and from that folder too when
+		// the profile has no DXVK. The profile's own folder always follows its own choice.
+		void clean_previous_folders(game_state& state, const std::string& game_id, const std::string& current_folder,
 			const bool keep_current, const std::unordered_set<std::string>& set_aside)
 		{
 			std::unordered_set<std::string> folders;
@@ -682,9 +711,21 @@ namespace dxvk
 					folders.insert(item.folder);
 				}
 			}
+			if (folders.empty())
+			{
+				return;
+			}
+
+			// without the full list of profiles, only this profile's own folder is cleaned
+			const auto in_use = folders_in_use(game_id);
+			std::erase_if(folders, [&](const std::string& folder)
+			{
+				return folder != current_folder && (!in_use || in_use->contains(folder));
+			});
+
 			for (const auto& folder : folders)
 			{
-				const auto path = path_from_utf8(folder);
+				const auto path = utils::io::path_from_utf8(folder);
 				std::error_code error;
 				if (!path.is_absolute() || !std::filesystem::is_directory(path, error))
 				{
@@ -708,7 +749,7 @@ namespace dxvk
 
 		std::filesystem::path get_state_path(const std::string& game_id)
 		{
-			return utils::plutonium::get_appdata_path() / std::format("launcher-dxvk-{}.json", game_id);
+			return utils::plutonium::get_launcher_data_path() / std::format("launcher-dxvk-{}.json", game_id);
 		}
 
 		bool has_branch(const std::string& version, const char major)
@@ -735,7 +776,7 @@ namespace dxvk
 			}
 
 			std::filesystem::path directory;
-			const std::filesystem::path configured(settings.install_path);
+			const auto configured = utils::io::path_from_utf8(settings.install_path);
 			std::error_code error;
 			if (configured.is_absolute() && std::filesystem::is_directory(configured, error))
 			{
@@ -746,7 +787,7 @@ namespace dxvk
 				throw std::runtime_error("Set a valid game folder before installing DXVK.");
 			}
 
-			const auto folder = path_to_utf8(directory);
+			const auto folder = utils::io::path_to_utf8(directory);
 			const auto set_aside = directory.empty() ? set_aside_dlls{} : recover_previous_dll(state, directory);
 			auto existing = directory.empty() ? file_handle{} : open_dll(directory / dll_name);
 			const auto matched = find_owner(state, {}, existing);
@@ -763,7 +804,7 @@ namespace dxvk
 			}
 
 			const auto before = state.files.size();
-			clean_previous_folders(state, folder, enabled, set_aside.kept);
+			clean_previous_folders(state, settings.id, folder, enabled, set_aside.kept);
 			if (set_aside.changed || relocated || state.files.size() != before)
 			{
 				save_state(state_path, state);

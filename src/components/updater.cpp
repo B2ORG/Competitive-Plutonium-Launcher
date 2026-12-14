@@ -134,9 +134,8 @@ namespace updater
 				if (!MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 				{
 					const auto error = GetLastError();
-					const auto name = target.u8string();
 					throw std::runtime_error(std::format("Could not replace {} (error {})",
-						std::string(name.begin(), name.end()), error));
+						utils::io::path_to_utf8(target), error));
 				}
 			}
 
@@ -517,6 +516,8 @@ namespace updater
 				{
 					try
 					{
+						// the revision belongs to the previous folder until load_revision reads the new one
+						installed_revision = 0;
 						utils::plutonium::require_install_path();
 						const auto base = utils::plutonium::get_install_path();
 						const auto transaction = base / ".launcher-pluto-update";

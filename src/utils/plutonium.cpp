@@ -1,33 +1,34 @@
 #include <std_include.hpp>
 
 #include "finally.hpp"
+#include "plutonium.hpp"
 
 namespace utils::plutonium
 {
+	std::filesystem::path get_local_appdata()
+	{
+		static const auto appdata_path = []
+		{
+			PWSTR path;
+			if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
+			{
+				throw std::runtime_error("Failed to read APPDATA path!");
+			}
+
+			auto _ = utils::finally([&path]
+			{
+				CoTaskMemFree(path);
+			});
+
+			static auto appdata = std::filesystem::path(path);
+			return appdata;
+		}();
+
+		return appdata_path;
+	}
+
 	namespace
 	{
-		std::filesystem::path get_local_appdata()
-		{
-			static const auto appdata_path = []
-			{
-				PWSTR path;
-				if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
-				{
-					throw std::runtime_error("Failed to read APPDATA path!");
-				}
-
-				auto _ = utils::finally([&path]
-				{
-					CoTaskMemFree(path);
-				});
-
-				static auto appdata = std::filesystem::path(path);
-				return appdata;
-			}();
-
-			return appdata_path;
-		}
-
 		std::filesystem::path normalize(std::filesystem::path path)
 		{
 			path = path.lexically_normal();
@@ -49,10 +50,10 @@ namespace utils::plutonium
 		return get_local_appdata() / "Plutonium";
 	}
 
-	std::filesystem::path get_install_path()
+	std::filesystem::path get_install_path(const config::user_config& settings)
 	{
-		const auto& path = config::info.plutonium_install_path;
-		return path.empty() ? get_launcher_data_path() : std::filesystem::path(string::from_utf8(path));
+		const auto& path = settings.plutonium_install_path;
+		return path.empty() ? get_launcher_data_path() : io::path_from_utf8(path);
 	}
 
 	bool same_install_path(const std::filesystem::path& left, const std::filesystem::path& right)
@@ -84,9 +85,9 @@ namespace utils::plutonium
 		return nullptr;
 	}
 
-	const char* install_path_error()
+	const char* install_path_error(const config::user_config& settings)
 	{
-		if (config::info.plutonium_install_path.empty())
+		if (settings.plutonium_install_path.empty())
 		{
 			return same_install_path(get_launcher_data_path(), get_regular_install_path())
 				? "The default folder points to the regular Plutonium install."
@@ -95,7 +96,7 @@ namespace utils::plutonium
 
 		try
 		{
-			return install_path_error(get_install_path());
+			return install_path_error(get_install_path(settings));
 		}
 		catch (const std::filesystem::filesystem_error&)
 		{

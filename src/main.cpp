@@ -5,12 +5,12 @@
 
 int main()
 {
-	// "--headless [game]" updates without a window, for the steam shortcuts
+	// Steam shortcuts pass the game and profile to headless mode.
 	for (auto i = 1; i < __argc; ++i)
 	{
 		if (!std::strcmp(__argv[i], "--headless"))
 		{
-			return headless::run(i + 1 < __argc ? __argv[i + 1] : "");
+			return headless::run(__argc - i - 1, __argv + i + 1);
 		}
 	}
 
