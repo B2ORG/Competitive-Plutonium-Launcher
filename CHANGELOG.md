@@ -1,3 +1,12 @@
+## r150
+- Added profiles for launcher and game settings, this for example allows you to switch between testing and playing environments.
+- Added support for installing the DXVK project, this allows you to switch the game's.
+- Added the ability to set a custom Plutonium install path.
+- Added button to take you to each game's Twitch categories to find competitive players easily.
+- The launcher will now prompt you to set your username upon first launch (or if blank).
+- Improved Steam launching support by updating Plutonium on launch.
+- Temporarily removed the BO1-StratTester tool installer.
+
 ## r97 - November 26th, 2026
 - Added the ability to automatically add each Plutonium game as a Non-Steam Game via each game's settings within the launcher. This is extremely useful if you plan to play with a controller, as it will apply Steam's logic and thus fixing any input delay or other issues you may face.
     - This will also allow you to more accurately track your total playtime!
