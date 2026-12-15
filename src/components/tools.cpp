@@ -38,15 +38,6 @@ namespace tools
 				.install_path = "plugins\\ct5.dll",
 				.description = "Quality of life plugin that offers in-game timers & more"
 			},
-			{
-				.id = "t5_strat_tester",
-				.game_id = "t5",
-				.name = "BO1-StratTester",
-				.hash = "0xCCEDD012",
-				.install_path = "storage\\t5\\StratTester.zip",
-				.description = "Strat testing mod by 5and5",
-				.extract_path = "storage\\t5\\mods"
-			},
 
 			// t6 high rounds
 			{
