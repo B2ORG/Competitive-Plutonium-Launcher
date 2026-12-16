@@ -58,7 +58,15 @@ namespace overlay
 			while (!head.empty()
 				&& draw::text_size(fonts::font_type::regular, size, std::format("{}...", head)).x > max_width)
 			{
-				head.remove_suffix(1);
+				// drop one whole code point: its continuation bytes, then its lead byte
+				while (!head.empty() && (static_cast<unsigned char>(head.back()) & 0xC0) == 0x80)
+				{
+					head.remove_suffix(1);
+				}
+				if (!head.empty())
+				{
+					head.remove_suffix(1);
+				}
 			}
 
 			return std::format("{}...", head);
