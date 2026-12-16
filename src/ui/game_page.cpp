@@ -7,6 +7,7 @@
 #include "tools_list.hpp"
 #include "resource.hpp"
 #include "components/bootstrapper.hpp"
+#include "components/localization.hpp"
 #include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -24,7 +25,6 @@ namespace game_page
 		constexpr auto twitch_button_height = 38.0f;
 		constexpr auto twitch_button_padding = 20.0f;
 		constexpr auto twitch_font_size = 16.0f;
-		constexpr auto twitch_label = "Watch competitive players here!";
 		const auto x_pos = game_list::sidebar_width + padding;
 
 		draw::button play_button("##play", { play_width, button_height });
@@ -102,7 +102,8 @@ namespace game_page
 			const bool disabled = path_error || updater::pluto::updating() || overlay::busy();
 			const bool failed = updater::pluto::failed();
 			const bool retry_only = !path_error && failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
-			const auto text = retry_only ? "RETRY UPDATE" : "PLAY";
+			const auto text = localization::get(
+				retry_only ? localization::entry::game_page_retry_update : localization::entry::game_page_play);
 			const auto font_size = retry_only ? 18.0f : 25.0f;
 
 			ImGui::BeginDisabled(disabled);
@@ -134,9 +135,12 @@ namespace game_page
 			if (path_error || failed)
 			{
 				const auto status_y = buttons_y + button_height + 8.0f;
-				const auto status = path_error ? path_error : updater::pluto::needs_recovery()
-					? "Plutonium recovery incomplete" : !launcher::get()->online_
-					? "Plutonium needs an internet connection to update" : "Plutonium update failed";
+				const auto status = path_error ? std::string_view{ path_error }
+					: localization::get(updater::pluto::needs_recovery()
+						? localization::entry::game_page_recovery_incomplete
+						: !launcher::get()->online_
+							? localization::entry::game_page_needs_internet
+							: localization::entry::game_page_update_failed);
 				draw::text(fonts::font_type::regular, 16.0f, { x_pos, status_y },
 					IM_COL32(255, 190, 90, 255), status);
 
@@ -145,7 +149,7 @@ namespace game_page
 					const auto width = draw::text_size(fonts::font_type::regular, 16.0f, status).x;
 					ImGui::SetCursorScreenPos({ x_pos + width + 10.0f, status_y });
 					ImGui::BeginDisabled(disabled);
-					if (ImGui::SmallButton("Retry update"))
+					if (ImGui::SmallButton(localization::c_str(localization::entry::game_page_retry_update_small)))
 					{
 						updater::pluto::start();
 					}
@@ -175,21 +179,23 @@ namespace game_page
 
 		float twitch_button_width()
 		{
-			return draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label).x
+			const auto label = localization::get(localization::entry::game_page_watch_competitive);
+			return draw::text_size(fonts::font_type::bold, twitch_font_size, label).x
 				+ twitch_button_padding * 2.0f;
 		}
 
 		void draw_twitch_button(const ImVec2 pos, const std::wstring& url)
 		{
+			const auto label = localization::get(localization::entry::game_page_watch_competitive);
 			draw::button twitch_button("##twitch_category", { twitch_button_width(), twitch_button_height });
 			const auto button = twitch_button.place(pos);
-			const auto text = draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label);
+			const auto text = draw::text_size(fonts::font_type::bold, twitch_font_size, label);
 
 			draw::rect_filled(button.min, button.max,
 				button.hovered ? IM_COL32(119, 62, 215, 255) : IM_COL32(105, 47, 199, 255), 5.0f);
 			draw::text_centered_y(fonts::font_type::bold, twitch_font_size,
 				std::floor((button.min.x + button.max.x - text.x) * 0.5f),
-				(button.min.y + button.max.y) * 0.5f, IM_COL32_WHITE, twitch_label);
+				(button.min.y + button.max.y) * 0.5f, IM_COL32_WHITE, label);
 
 			if (button.clicked && url.starts_with(L"https://"))
 			{
@@ -211,7 +217,7 @@ namespace game_page
 
 			// gametype
 			draw::text(fonts::font_type::bold, text_size,
-				{ x_pos, name_y + text_size }, game->color, "ZOMBIES");
+				{ x_pos, name_y + text_size }, game->color, localization::get(localization::entry::game_page_zombies));
 		}
 	}
 
