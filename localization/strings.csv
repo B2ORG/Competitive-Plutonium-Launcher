@@ -114,6 +114,7 @@ tools_desc_livesplit_plugin,Optional timer script plugin for LiveSplit integrati
 tools_desc_song_speedrun_timer,Song Speedrunning timer script,Script de cronômetro para Speedrun de Música
 tools_task_checking_updates,CHECKING FOR UPDATES,VERIFICANDO ATUALIZAÇÕES
 tools_task_applying,APPLYING PROFILE TOOLS,APLICANDO FERRAMENTAS DO PERFIL
+tools_lock_name,the tool files,os arquivos de ferramentas
 tools_status_getting_metadata,Getting tool metadata...,Obtendo metadados das ferramentas...
 tools_status_waiting_other_launcher,Waiting for another launcher to finish applying tools...,Aguardando outro launcher terminar de aplicar ferramentas...
 tools_status_checking_profile_tools,Checking profile tools...,Verificando ferramentas do perfil...
@@ -123,6 +124,9 @@ tools_err_write_manifest,Could not write tool manifest,Não foi possível gravar
 tools_err_read_archive_manifest,Could not read the tool archive manifest,Não foi possível ler o manifesto do arquivo da ferramenta
 tools_err_dir_occupies_path,A directory occupies the tool file path,Uma pasta ocupa o caminho do arquivo da ferramenta
 tools_err_edited_copy_kept,another edited copy is already kept in {},outra cópia editada já está guardada em {}
+tools_err_keep_file,Could not keep the tool file,Não foi possível manter o arquivo da ferramenta
+tools_err_restore_file,Could not restore the kept tool file,Não foi possível restaurar o arquivo da ferramenta mantido
+tools_err_replace_file,Could not replace the tool file,Não foi possível substituir o arquivo da ferramenta
 tools_err_hash_verification,Downloaded file failed hash verification,O arquivo baixado falhou na verificação de hash
 tools_err_no_download_or_cache,No download or verified cached copy is available,Nenhum download ou cópia em cache verificada está disponível
 tools_err_allocate_staging,Could not allocate a tool staging path,Não foi possível alocar um caminho temporário para a ferramenta
@@ -186,6 +190,7 @@ updater_status_installing_pluto,Installing Plutonium files ({}/{}),Instalando ar
 updater_status_checking_launcher,Checking for launcher updates...,Verificando atualizações do launcher...
 updater_status_downloading_launcher,Downloading launcher update,Baixando atualização do launcher
 updater_status_verifying_launcher,Verifying launcher update,Verificando atualização do launcher
+updater_status_installing_launcher,Installing launcher update,Instalando atualização do launcher
 updater_err_replace_file,Could not replace {} (error {}),Não foi possível substituir {} (erro {})
 updater_err_record_file,Could not record new Plutonium file {},Não foi possível registrar o novo arquivo do Plutonium {}
 updater_err_invalid_cdn_json,Invalid JSON received from cdn.plutoniummod.com,JSON inválido recebido de cdn.plutoniummod.com
