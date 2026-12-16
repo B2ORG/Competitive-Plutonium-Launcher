@@ -16,6 +16,41 @@ namespace localization
 			const auto idx = static_cast<size_t>(lang);
 			return idx < language_count ? idx : 0;
 		}
+
+		bool equals_ignore_case(const std::string_view a, const std::string_view b)
+		{
+			if (a.size() != b.size())
+			{
+				return false;
+			}
+
+			for (size_t i = 0; i < a.size(); ++i)
+			{
+				const auto ca = static_cast<unsigned char>(a[i]);
+				const auto cb = static_cast<unsigned char>(b[i]);
+				const auto la = (ca >= 'A' && ca <= 'Z') ? static_cast<unsigned char>(ca + ('a' - 'A')) : ca;
+				const auto lb = (cb >= 'A' && cb <= 'Z') ? static_cast<unsigned char>(cb + ('a' - 'A')) : cb;
+				if (la != lb)
+				{
+					return false;
+				}
+			}
+
+			return true;
+		}
+
+		std::optional<language> find_language_by_code(const std::string_view code)
+		{
+			for (size_t i = 0; i < language_count; ++i)
+			{
+				if (equals_ignore_case(language_codes[i], code))
+				{
+					return static_cast<language>(i);
+				}
+			}
+
+			return std::nullopt;
+		}
 	}
 
 	language current()
@@ -35,11 +70,18 @@ namespace localization
 
 	language language_from_code(const std::string_view code)
 	{
-		for (size_t i = 0; i < language_count; ++i)
+		if (const auto match = find_language_by_code(code))
 		{
-			if (language_codes[i] == code)
+			return *match;
+		}
+
+		if (equals_ignore_case(code, "pt")
+			|| equals_ignore_case(code, "pt-br")
+			|| equals_ignore_case(code, "pt_br"))
+		{
+			if (const auto ptbr = find_language_by_code("ptbr"))
 			{
-				return static_cast<language>(i);
+				return *ptbr;
 			}
 		}
 
