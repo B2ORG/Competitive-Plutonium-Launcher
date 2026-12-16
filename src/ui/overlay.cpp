@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "overlay.hpp"
+#include "text_fit.hpp"
 #include "title_bar.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -45,31 +46,6 @@ namespace overlay
 			static auto* foreground = new shared_state;
 			static auto* background = new shared_state;
 			return slot == task_slot::foreground ? *foreground : *background;
-		}
-
-		std::string fit_end(const std::string& text, const float size, const float max_width)
-		{
-			if (draw::text_size(fonts::font_type::regular, size, text).x <= max_width)
-			{
-				return text;
-			}
-
-			auto head = std::string_view{ text };
-			while (!head.empty()
-				&& draw::text_size(fonts::font_type::regular, size, std::format("{}...", head)).x > max_width)
-			{
-				// drop one whole code point: its continuation bytes, then its lead byte
-				while (!head.empty() && (static_cast<unsigned char>(head.back()) & 0xC0) == 0x80)
-				{
-					head.remove_suffix(1);
-				}
-				if (!head.empty())
-				{
-					head.remove_suffix(1);
-				}
-			}
-
-			return std::format("{}...", head);
 		}
 
 		void draw_bar(const ImU32 accent, const ImVec2 min, const ImVec2 max, const float fraction)
@@ -118,8 +94,8 @@ namespace overlay
 				: std::string{};
 			const auto percent_width = draw::text_size(fonts::font_type::regular, 16.0f, percent).x;
 
-			draw::text(fonts::font_type::regular, 16.0f, pos, status_color,
-				fit_end(status, 16.0f, width - percent_width - 16.0f));
+			text_fit::draw_line(fonts::font_type::regular, 16.0f, pos,
+				std::max(0.0f, width - percent_width - 16.0f), status_color, status, 12.0f);
 
 			if (!percent.empty())
 			{
@@ -150,7 +126,8 @@ namespace overlay
 			const auto x = popup_min.x + popup_padding;
 			const auto inner_width = popup_width - popup_padding * 2.0f;
 
-			draw::text(fonts::font_type::bold, 24.0f, { x, popup_min.y + popup_padding }, IM_COL32_WHITE, s.title);
+			text_fit::draw_line(fonts::font_type::bold, 24.0f, { x, popup_min.y + popup_padding },
+				inner_width, IM_COL32_WHITE, s.title);
 
 			const auto status_y = popup_min.y + popup_padding + 24.0f + 10.0f;
 			draw_progress(s, { x, status_y }, inner_width, popup_max.y - popup_padding - bar_height);

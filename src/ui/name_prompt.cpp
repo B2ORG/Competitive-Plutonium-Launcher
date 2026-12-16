@@ -2,6 +2,7 @@
 
 #include "name_prompt.hpp"
 #include "popup.hpp"
+#include "text_fit.hpp"
 #include "title_bar.hpp"
 
 #include "components/localization.hpp"
@@ -31,8 +32,11 @@ namespace name_prompt
 
 		bool draw_content()
 		{
-			ImGui::PushFont(fonts::get(fonts::font_type::bold), 24.0f);
-			ImGui::TextUnformatted(localization::c_str(localization::entry::name_prompt_title));
+			const auto title = text_fit::fit_line(fonts::font_type::bold, 24.0f,
+				localization::get(localization::entry::name_prompt_title),
+				std::max(1.0f, ImGui::GetContentRegionAvail().x));
+			ImGui::PushFont(fonts::get(fonts::font_type::bold), title.font_size);
+			ImGui::TextUnformatted(title.text.data(), title.text.data() + title.text.size());
 			ImGui::PopFont();
 			ImGui::Separator();
 

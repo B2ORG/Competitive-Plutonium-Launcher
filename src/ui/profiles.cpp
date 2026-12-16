@@ -3,6 +3,7 @@
 #include "profiles.hpp"
 #include "popup.hpp"
 #include "settings.hpp"
+#include "text_fit.hpp"
 #include "title_bar.hpp"
 
 #include <components/localization.hpp>
@@ -127,29 +128,45 @@ namespace profiles_ui
 		void draw_label(const float x, const float mid_y, const std::string& title, const std::string& subtitle,
 			const ImU32 subtitle_color, const float max_width)
 		{
-			const auto shown = popup::fit_text(fonts::font_type::regular, 20.0f, title, max_width);
 			if (subtitle.empty())
 			{
-				draw::text_centered_y(fonts::font_type::regular, 20.0f, x, mid_y, IM_COL32_WHITE, shown);
+				const auto fitted = text_fit::draw_line_centered_y(
+					fonts::font_type::regular, 20.0f, x, mid_y, max_width, IM_COL32_WHITE, title);
+				text_fit::tooltip_if_truncated(fitted.truncated,
+					{ x, mid_y - fitted.font_size * 0.5f },
+					{ x + fitted.size.x, mid_y + fitted.font_size * 0.5f },
+					title, max_width);
 				return;
 			}
 
-			draw::text_centered_y(fonts::font_type::regular, 20.0f, x, mid_y - 10.0f, IM_COL32_WHITE, shown);
-			draw::text_centered_y(fonts::font_type::regular, 14.0f, x, mid_y + 11.0f, subtitle_color,
-				popup::fit_text(fonts::font_type::regular, 14.0f, subtitle, max_width));
+			const auto title_fit = text_fit::draw_line_centered_y(
+				fonts::font_type::regular, 20.0f, x, mid_y - 10.0f, max_width, IM_COL32_WHITE, title);
+			const auto sub_fit = text_fit::draw_line_centered_y(
+				fonts::font_type::regular, 14.0f, x, mid_y + 11.0f, max_width, subtitle_color, subtitle);
+			text_fit::tooltip_if_truncated(title_fit.truncated,
+				{ x, mid_y - 10.0f - title_fit.font_size * 0.5f },
+				{ x + title_fit.size.x, mid_y - 10.0f + title_fit.font_size * 0.5f },
+				title, max_width);
+			text_fit::tooltip_if_truncated(sub_fit.truncated,
+				{ x, mid_y + 11.0f - sub_fit.font_size * 0.5f },
+				{ x + sub_fit.size.x, mid_y + 11.0f + sub_fit.font_size * 0.5f },
+				subtitle, max_width);
 		}
 
 		void draw_badge(const float center_x, const float mid_y, const std::string_view label)
 		{
 			constexpr auto badge_height = 24.0f;
-			const auto text = draw::text_size(fonts::font_type::bold, 13.0f, label);
-			const auto width = text.x + 24.0f;
+			constexpr auto horizontal_padding = 24.0f;
+			const auto fitted = text_fit::fit_line(fonts::font_type::bold, 13.0f, label,
+				std::max(1.0f, switch_width - horizontal_padding));
+			const auto width = std::min(switch_width, fitted.size.x + horizontal_padding);
 			const ImVec2 min{ std::floor(center_x - width * 0.5f), mid_y - badge_height * 0.5f };
 			const ImVec2 max{ min.x + width, mid_y + badge_height * 0.5f };
 
 			draw::rect_filled(min, max, IM_COL32(59, 130, 246, 45), badge_height * 0.5f);
 			draw::rect(min, max, IM_COL32(59, 130, 246, 160), 1.0f, badge_height * 0.5f);
-			draw::text_centered_y(fonts::font_type::bold, 13.0f, min.x + 12.0f, mid_y, accent, label);
+			draw::text_centered_y(fonts::font_type::bold, fitted.font_size,
+				std::floor((min.x + max.x - fitted.size.x) * 0.5f), mid_y, accent, fitted.text);
 		}
 
 		void draw_row(const profiles::entry& item, const float x, const float y, const bool busy)
@@ -369,8 +386,9 @@ namespace profiles_ui
 				ImGui::SetItemTooltip("%s", localization::c_str(localization::entry::profiles_ui_new_profile_tooltip));
 
 				const auto restart_label = localization::get(localization::entry::profiles_ui_restart_steam);
-				const auto restart_width = std::max(140.0f,
-					draw::text_size(fonts::font_type::bold, 15.0f, restart_label).x + 24.0f);
+				const auto max_restart_width = std::max(140.0f, right - x - new_width - 12.0f);
+				const auto restart_width = std::clamp(
+					draw::text_size(fonts::font_type::bold, 15.0f, restart_label).x + 24.0f, 140.0f, max_restart_width);
 				if (steam_shortcuts::can_restart_steam() && popup::button("##restart_steam",
 					{ right - restart_width, control_y }, restart_width, restart_label, popup::neutral, !busy))
 				{

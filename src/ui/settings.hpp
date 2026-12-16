@@ -7,6 +7,7 @@ namespace settings
 	public:
 		virtual ~setting() = default;
 		virtual void draw([[maybe_unused]] const ImVec2 pos) {}
+		virtual float control_area_width() const;
 
 	protected:
 		setting(const std::string name, const std::string description)
@@ -28,6 +29,7 @@ namespace settings
 		}
 
 		void draw(const ImVec2 pos) override;
+		float control_area_width() const override;
 
 	public:
 		bool* var_;
@@ -79,6 +81,7 @@ namespace settings
 		}
 
 		void draw(ImVec2 pos) override;
+		float control_area_width() const override;
 
 	private:
 		std::string text_;
