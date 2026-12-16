@@ -1,0 +1,268 @@
+key,en,pt (AI)
+lang_name,English,Português (AI)
+launcher_updating,UPDATING LAUNCHER,ATUALIZANDO LAUNCHER
+title_bar_competitive,COMPETITIVE ({}),COMPETITIVO ({})
+title_bar_profiles_tooltip,Profiles,Perfis
+game_list_plutonium_revision_tooltip,Plutonium core revision,Revisão do núcleo Plutonium
+game_page_play,PLAY,JOGAR
+game_page_retry_update,RETRY UPDATE,TENTAR NOVAMENTE
+game_page_retry_update_small,Retry update,Tentar novamente
+game_page_recovery_incomplete,Plutonium recovery incomplete,Recuperação do Plutonium incompleta
+game_page_needs_internet,Plutonium needs an internet connection to update,O Plutonium precisa de conexão com a internet para atualizar
+game_page_update_failed,Plutonium update failed,Falha ao atualizar o Plutonium
+game_page_watch_competitive,Watch competitive players here!,Assista a jogadores competitivos aqui!
+game_page_zombies,ZOMBIES,ZOMBIES
+name_prompt_title,SET YOUR IN-GAME NAME,DEFINA SEU NOME NO JOGO
+name_prompt_hint,Enter a name,Digite um nome
+name_prompt_save,SAVE,SALVAR
+name_prompt_skip,SKIP,PULAR
+name_prompt_save_error,"Your name could not be saved.
+
+{}","Não foi possível salvar seu nome.
+
+{}"
+name_prompt_dialog_title,In-game name,Nome no jogo
+settings_title,LAUNCHER SETTINGS,CONFIGURAÇÕES DO LAUNCHER
+settings_subtitle,Applies to all games,Aplica-se a todos os jogos
+settings_game_title,{} SETTINGS,CONFIGURAÇÕES DE {}
+settings_dialog_title,Settings,Configurações
+settings_save_error,"Your settings could not be saved.
+
+{}","Não foi possível salvar suas configurações.
+
+{}"
+settings_language_name,Language,Idioma
+settings_language_desc,Display language for the launcher,Idioma de exibição do launcher
+settings_username_name,Username,Nome de usuário
+settings_username_desc,The name that you appear as in-game,O nome exibido para você no jogo
+settings_cinematic_name,Startup Cinematic,Cinemática de inicialização
+settings_cinematic_desc,Play the Plutonium intro on start,Reproduzir a introdução do Plutonium ao iniciar
+settings_auto_updates_name,Automatic Tool Updates,Atualizações automáticas de ferramentas
+settings_auto_updates_desc,Whether to update installed tools upon launch,Atualizar ferramentas instaladas ao iniciar
+settings_close_on_launch_name,Close on Launch,Fechar ao iniciar o jogo
+settings_close_on_launch_desc,Whether or not to close when the game opens,Fechar o launcher quando o jogo abrir
+settings_debug_console_name,Debug Console,Console de depuração
+settings_debug_console_desc,"Next time you start the launcher, it will open the debug console",Na próxima vez que iniciar o launcher o console de depuração será aberto
+settings_install_folder_name,Plutonium Install Folder,Pasta de instalação do Plutonium
+settings_install_folder_default,Default,Padrão
+settings_install_folder_dialog_title,Plutonium Install Folder,Pasta de instalação do Plutonium
+settings_install_folder_pick_title,Select Plutonium install folder,Selecione a pasta de instalação do Plutonium
+settings_install_folder_confirm_empty,"Install Plutonium into this empty folder?
+
+{}","Instalar o Plutonium nesta pasta vazia?
+
+{}"
+settings_install_folder_create_failed,Could not create the bin and storage folders in it. Check that the folder is writable.,Não foi possível criar as pastas bin e storage nela. Verifique se a pasta tem permissão de escrita.
+settings_install_folder_open_failed,Could not open the configured Plutonium install folder.,Não foi possível abrir a pasta de instalação do Plutonium configurada.
+settings_install_folder_wait_task,Wait for the current task to finish before changing the install folder.,Aguarde a tarefa atual terminar antes de alterar a pasta de instalação.
+settings_install_folder_default_is_regular,The default folder points to the regular Plutonium install.,A pasta padrão aponta para a instalação comum do Plutonium.
+settings_open_folder_name,Open Install Folder,Abrir pasta de instalação
+settings_open_folder_btn,OPEN,ABRIR
+settings_copy_configs_name,Copy Plutonium Configs,Copiar configurações do Plutonium
+settings_copy_configs_desc,"If your configs were not copied over already, click this button","Se suas configurações ainda não foram copiadas, clique neste botão"
+settings_copy_configs_btn,COPY,COPIAR
+settings_game_folder_name,Game folder,Pasta do jogo
+settings_game_folder_desc,Where {} is located,Onde {} está localizado
+settings_game_folder_pick_title,Select game folder,Selecione a pasta do jogo
+settings_compat_mode_name,Compatibility mode,Modo de compatibilidade
+settings_compat_mode_desc,Applies AMD Driver timeout fixes,Aplica correções de tempo limite do driver AMD
+settings_additional_args_name,Additional args,Argumentos adicionais
+settings_steam_shortcut_name,Steam shortcut,Atalho na Steam
+settings_steam_shortcut_desc,Add this game to your Steam library,Adicionar este jogo à sua biblioteca Steam
+settings_dxvk_name,DXVK (Vulkan),DXVK (Vulkan)
+settings_dxvk_desc_wine,Wine or Proton manages DXVK in its prefix,O Wine ou Proton gerencia o DXVK em seu prefixo
+settings_dxvk_desc_windows,Use 1.x for GPUs without Vulkan 1.3,Use 1.x para GPUs sem suporte a Vulkan 1.3
+settings_dxvk_none,None,Nenhum
+settings_not_set,Not set,Não definido
+settings_unavailable,Unavailable,Indisponível
+settings_reset,RESET,REDEFINIR
+settings_browse,BROWSE,PROCURAR
+settings_restart_steam,RESTART STEAM,REINICIAR STEAM
+profiles_ui_title,PROFILES,PERFIS
+profiles_ui_subtitle,Each profile has its own launcher and game settings,Cada perfil tem suas próprias configurações do launcher e dos jogos
+profiles_ui_name_hint,Profile name,Nome do perfil
+profiles_ui_save,SAVE,SALVAR
+profiles_ui_cancel,CANCEL,CANCELAR
+profiles_ui_delete_confirm,Delete {}?,Excluir {}?
+profiles_ui_delete_shortcuts_note,Its Steam shortcuts are removed too,Seus atalhos na Steam também serão removidos
+profiles_ui_delete,DELETE,EXCLUIR
+profiles_ui_active,ACTIVE,ATIVO
+profiles_ui_switch,SWITCH,TROCAR
+profiles_ui_rename_tooltip,Rename,Renomear
+profiles_ui_delete_tooltip,Delete,Excluir
+profiles_ui_busy_notice,Wait for the current launch or update to finish.,Aguarde a inicialização ou atualização atual terminar.
+profiles_ui_create,CREATE,CRIAR
+profiles_ui_new_profile,NEW PROFILE,NOVO PERFIL
+profiles_ui_new_profile_tooltip,Copies your current settings,Copia suas configurações atuais
+profiles_ui_restart_steam,RESTART STEAM,REINICIAR STEAM
+tools_list_title,AVAILABLE TOOLS,FERRAMENTAS DISPONÍVEIS
+tools_list_installing,INSTALLING,INSTALANDO
+tools_list_removing,REMOVING,REMOVENDO
+tools_list_checking,CHECKING,VERIFICANDO
+tools_list_unavailable,UNAVAILABLE,INDISPONÍVEL
+tools_list_retry,RETRY,TENTAR
+tools_list_install,INSTALL,INSTALAR
+tools_list_uninstall,UNINSTALL,DESINSTALAR
+tools_list_update,UPDATE,ATUALIZAR
+tools_list_repair,REPAIR,REPARAR
+tools_desc_mandatory_every_category,Mandatory for every category,Obrigatório para todas as categorias
+tools_desc_qol_plugin,Quality of life plugin that offers in-game timers & more,Plugin de qualidade de vida com cronômetros no jogo e mais
+tools_desc_mandatory_high_round,Mandatory for all High Round related categories,Obrigatório para todas as categorias de High Round
+tools_desc_mandatory_first_rooms,Mandatory for First Rooms,Obrigatório para First Rooms
+tools_desc_ee_speedrun_timer,Easter Egg Speedrunning timer script,Script de cronômetro para Speedrun de Easter Egg
+tools_desc_livesplit_plugin,Optional timer script plugin for LiveSplit integration,Plugin opcional de cronômetro para integração com o LiveSplit
+tools_desc_song_speedrun_timer,Song Speedrunning timer script,Script de cronômetro para Speedrun de Música
+tools_task_checking_updates,CHECKING FOR UPDATES,VERIFICANDO ATUALIZAÇÕES
+tools_task_applying,APPLYING PROFILE TOOLS,APLICANDO FERRAMENTAS DO PERFIL
+tools_status_getting_metadata,Getting tool metadata...,Obtendo metadados das ferramentas...
+tools_status_waiting_other_launcher,Waiting for another launcher to finish applying tools...,Aguardando outro launcher terminar de aplicar ferramentas...
+tools_status_checking_profile_tools,Checking profile tools...,Verificando ferramentas do perfil...
+tools_status_downloading,Downloading {}...,Baixando {}...
+tools_status_extracting,Extracting {}...,Extraindo {}...
+tools_err_write_manifest,Could not write tool manifest,Não foi possível gravar o manifesto da ferramenta
+tools_err_read_archive_manifest,Could not read the tool archive manifest,Não foi possível ler o manifesto do arquivo da ferramenta
+tools_err_dir_occupies_path,A directory occupies the tool file path,Uma pasta ocupa o caminho do arquivo da ferramenta
+tools_err_edited_copy_kept,another edited copy is already kept in {},outra cópia editada já está guardada em {}
+tools_err_hash_verification,Downloaded file failed hash verification,O arquivo baixado falhou na verificação de hash
+tools_err_no_download_or_cache,No download or verified cached copy is available,Nenhum download ou cópia em cache verificada está disponível
+tools_err_allocate_staging,Could not allocate a tool staging path,Não foi possível alocar um caminho temporário para a ferramenta
+tools_err_archive_no_files,The tool archive has no usable file list,O arquivo da ferramenta não contém uma lista de arquivos utilizável
+tools_err_file_occupies_archive,An existing file occupies the tool archive path,Um arquivo existente ocupa o caminho do arquivo da ferramenta
+tools_err_save_profile_tools,The profile's installed tools could not be saved,Não foi possível salvar as ferramentas instaladas do perfil
+tools_err_save_profile_tools_detail,Could not save the profile's tools: {},Não foi possível salvar as ferramentas do perfil: {}
+tools_err_could_not_remove,Could not remove {},Não foi possível remover {}
+tools_err_could_not_apply,Could not apply {},Não foi possível aplicar {}
+tools_err_conflicting_tool,a conflicting tool could not be removed,não foi possível remover uma ferramenta conflitante
+tools_err_could_not_restore,Could not restore {},Não foi possível restaurar {}
+tools_err_could_not_update,Could not update {},Não foi possível atualizar {}
+tools_err_could_not_install,Could not install {},Não foi possível instalar {}
+tools_err_could_not_apply_profile,Could not apply profile tools,Não foi possível aplicar as ferramentas do perfil
+bootstrapper_task_launching,LAUNCHING,INICIANDO
+bootstrapper_status_starting,Starting {}...,Iniciando {}...
+bootstrapper_err_could_not_start,Could not start the game,Não foi possível iniciar o jogo
+bootstrapper_err_launch_failed,Launch failed: {},Falha ao iniciar: {}
+dxvk_task_title,DXVK,DXVK
+dxvk_task_updating,Updating DXVK...,Atualizando DXVK...
+dxvk_status_checking_releases,Checking DXVK releases...,Verificando versões do DXVK...
+dxvk_status_downloading,Downloading DXVK {}...,Baixando DXVK {}...
+dxvk_status_extracting,Extracting DXVK d3d9.dll...,Extraindo d3d9.dll do DXVK...
+dxvk_status_waiting_other,Waiting for another DXVK update...,Aguardando outra atualização do DXVK...
+dxvk_err_windows_error,{} (Windows error {}),{} (erro do Windows {})
+dxvk_err_prefix,DXVK: {},DXVK: {}
+dxvk_err_size_limit,DXVK download exceeds its size limit.,O download do DXVK excede o limite de tamanho.
+dxvk_err_invalid_metadata,Invalid DXVK release metadata.,Metadados de versão do DXVK inválidos.
+dxvk_err_no_matching_archive,DXVK {} has no matching archive.,O DXVK {} não possui um arquivo correspondente.
+dxvk_err_no_release_found,No DXVK {}.x release was found.,Nenhuma versão {}.x do DXVK foi encontrada.
+dxvk_err_init_decompress,Could not initialize DXVK decompression.,Não foi possível inicializar a descompressão do DXVK.
+dxvk_err_invalid_gzip,Invalid or oversized DXVK gzip archive.,Arquivo gzip do DXVK inválido ou grande demais.
+dxvk_err_decompress_unfinished,DXVK decompression did not finish.,A descompressão do DXVK não foi concluída.
+dxvk_err_invalid_tar_number,Invalid DXVK tar number.,Número tar do DXVK inválido.
+dxvk_err_no_valid_dll,The DXVK archive has no valid x86 d3d9.dll.,O arquivo do DXVK não contém um d3d9.dll x86 válido.
+dxvk_err_hash_dll,Could not hash d3d9.dll,Não foi possível calcular o hash de d3d9.dll
+dxvk_err_identify_dll,Could not identify d3d9.dll,Não foi possível identificar d3d9.dll
+dxvk_err_open_dll,Could not open d3d9.dll,Não foi possível abrir d3d9.dll
+dxvk_err_remove_dll,Could not remove the launcher-installed d3d9.dll,Não foi possível remover o d3d9.dll instalado pelo launcher
+dxvk_err_read_dll,Could not read d3d9.dll,Não foi possível ler d3d9.dll
+dxvk_err_name_temp,Could not name the DXVK temporary file.,Não foi possível nomear o arquivo temporário do DXVK.
+dxvk_err_create_temp,Could not create a DXVK temporary file,Não foi possível criar um arquivo temporário do DXVK
+dxvk_err_write_temp,Could not write a DXVK temporary file,Não foi possível gravar o arquivo temporário do DXVK
+dxvk_err_save_records,Could not save DXVK's ownership records,Não foi possível salvar os registros de propriedade do DXVK
+dxvk_err_put_dll,Could not put DXVK's d3d9.dll in the game folder,Não foi possível colocar o d3d9.dll do DXVK na pasta do jogo
+dxvk_err_read_records,Could not read DXVK's ownership records.,Não foi possível ler os registros de propriedade do DXVK.
+dxvk_err_set_aside_records,Could not set aside DXVK's unreadable ownership records,Não foi possível separar os registros ilegíveis de propriedade do DXVK
+dxvk_err_invalid_game_folder,Set a valid game folder before installing DXVK.,Defina uma pasta de jogo válida antes de instalar o DXVK.
+dxvk_err_kept_unmanaged,Kept the existing unmanaged d3d9.dll.,O d3d9.dll existente não gerenciado foi mantido.
+dxvk_err_offline_install,{} will be installed once the launcher is online.,{} será instalado quando o launcher estiver online.
+dxvk_err_offline_update,"{} will be installed once the launcher is online, {} is still in use.","{} será instalado quando o launcher estiver online, {} continua em uso."
+dxvk_err_replace_dll,Could not replace d3d9.dll in the game folder,Não foi possível substituir d3d9.dll na pasta do jogo
+dxvk_err_coordinate,Could not coordinate DXVK updates,Não foi possível coordenar as atualizações do DXVK
+dxvk_err_still_running,Another DXVK update is still running.,Outra atualização do DXVK ainda está em andamento.
+updater_task_preparing,Preparing Plutonium...,Preparando Plutonium...
+updater_status_checking_interrupted,Checking for an interrupted Plutonium update...,Verificando se há uma atualização interrompida do Plutonium...
+updater_status_checking_pluto,Checking for Plutonium updates...,Verificando atualizações do Plutonium...
+updater_status_verifying_pluto,Verifying Plutonium files ({}/{}),Verificando arquivos do Plutonium ({}/{})
+updater_status_downloading_pluto,Downloading Plutonium files ({}/{}),Baixando arquivos do Plutonium ({}/{})
+updater_status_installing_pluto,Installing Plutonium files ({}/{}),Instalando arquivos do Plutonium ({}/{})
+updater_status_checking_launcher,Checking for launcher updates...,Verificando atualizações do launcher...
+updater_status_downloading_launcher,Downloading launcher update,Baixando atualização do launcher
+updater_status_verifying_launcher,Verifying launcher update,Verificando atualização do launcher
+updater_err_replace_file,Could not replace {} (error {}),Não foi possível substituir {} (erro {})
+updater_err_record_file,Could not record new Plutonium file {},Não foi possível registrar o novo arquivo do Plutonium {}
+updater_err_invalid_cdn_json,Invalid JSON received from cdn.plutoniummod.com,JSON inválido recebido de cdn.plutoniummod.com
+updater_err_invalid_b2_json,Invalid JSON received from b2.wtf,JSON inválido recebido de b2.wtf
+updater_err_not_object,Updater response is not an object,A resposta do atualizador não é um objeto
+updater_err_missing_key,"Updater response is missing ""{}""","A resposta do atualizador não contém ""{}"""
+updater_err_bad_key,"Updater response has a bad ""{}""","A resposta do atualizador possui um valor inválido em ""{}"""
+updater_err_invalid_filename,Invalid Plutonium file name: {},Nome de arquivo do Plutonium inválido: {}
+updater_err_no_client_files,Plutonium update manifest contains no client files,O manifesto de atualização do Plutonium não contém arquivos do cliente
+updater_err_no_download_url,Plutonium update manifest has no download URL,O manifesto de atualização do Plutonium não possui URL de download
+updater_err_duplicate_file,Duplicate Plutonium file {},Arquivo do Plutonium duplicado: {}
+updater_err_download_verification,Download failed verification: {},Falha na verificação do download: {}
+updater_err_lock_dir,Could not lock the Plutonium update directory (error {}),Não foi possível bloquear a pasta de atualização do Plutonium (erro {})
+updater_err_needs_internet,Plutonium needs an internet connection to update,O Plutonium precisa de conexão com a internet para atualizar
+profiles_lock_name,the profile store,o armazenamento de perfis
+profiles_err_read_index,The profile index could not be read.,Não foi possível ler o índice de perfis.
+profiles_err_invalid_entries,The profile index has invalid entries.,O índice de perfis contém entradas inválidas.
+profiles_err_save_index,Could not save the profile index.,Não foi possível salvar o índice de perfis.
+profiles_err_unrecoverable,The profile index could not be read and no profile could be recovered.,Não foi possível ler o índice de perfis e nenhum perfil pôde ser recuperado.
+profiles_notice_rebuilt_names_lost,"The profile list was damaged and has been rebuilt. Some profile names were lost, rename them again.","A lista de perfis foi danificada e reconstruída. Alguns nomes de perfis foram perdidos, renomeie-os novamente."
+profiles_notice_restored_backup,The profile list was damaged and has been restored from its backup.,A lista de perfis foi danificada e foi restaurada do backup.
+profiles_err_serialize_settings,Could not serialize the profile settings.,Não foi possível serializar as configurações do perfil.
+profiles_err_save_settings,Could not save the profile settings.,Não foi possível salvar as configurações do perfil.
+profiles_err_no_ids,No profile IDs are available.,Não há IDs de perfil disponíveis.
+profiles_err_empty_name,Enter a profile name.,Digite um nome para o perfil.
+profiles_err_invalid_name,Use up to 48 characters without control characters.,Use até 48 caracteres sem caracteres de controle.
+profiles_err_duplicate_name,A profile with that name already exists.,Já existe um perfil com esse nome.
+profiles_err_not_found,Profile {} no longer exists.,O perfil {} não existe mais.
+profiles_err_missing_settings,Settings for profile {} are missing or unreadable.,As configurações do perfil {} estão ausentes ou ilegíveis.
+profiles_err_changed_elsewhere,Another launcher changed the active profile. Reopen this launcher.,Outro launcher alterou o perfil ativo. Reabra este launcher.
+profiles_err_recover_active,Could not recover the active settings. Switch to a readable profile before saving.,Não foi possível recuperar as configurações ativas. Troque para um perfil legível antes de salvar.
+profiles_err_write_live,Could not write launcher-config.json.,Não foi possível gravar launcher-config.json.
+profiles_err_list_unreadable_launch,The profile list could not be read. Open the launcher to repair it.,Não foi possível ler a lista de perfis. Abra o launcher para repará-la.
+profiles_err_deleted_shortcut,The profile of this Steam shortcut was deleted. Open the launcher and restart Steam to remove the shortcut.,O perfil deste atalho da Steam foi excluído. Abra o launcher e reinicie a Steam para remover o atalho.
+profiles_err_cannot_delete_active,The active or last profile cannot be deleted.,O perfil ativo ou o último perfil não pode ser excluído.
+profiles_err_wait_busy,Wait for the current launch or update to finish.,Aguarde a inicialização ou atualização atual terminar.
+profiles_err_corrupt_settings,That profile's settings file is missing or corrupt.,O arquivo de configurações desse perfil está ausente ou corrompido.
+steam_err_write_batch,Could not write the shortcut's batch file.,Não foi possível gravar o arquivo em lote do atalho.
+steam_warn_unreadable_profile,"The settings of profile ""{}"" could not be read, its Steam shortcuts were left as they are.","Não foi possível ler as configurações do perfil ""{}"", seus atalhos na Steam foram mantidos como estão."
+steam_err_reopen_failed,Steam could not reopen. Open Steam manually.,Não foi possível reabrir a Steam. Abra a Steam manualmente.
+steam_err_did_not_exit,Steam did not exit. Close running games and try again.,A Steam não foi encerrada. Feche os jogos em execução e tente novamente.
+steam_dialog_restart_title,Restart Steam,Reiniciar Steam
+steam_dialog_restart_body,"Restarting Steam is going to close all games launched through Steam.
+
+Restart Steam now?","Reiniciar a Steam fechará todos os jogos iniciados por ela.
+
+Reiniciar a Steam agora?"
+steam_err_request_restart,Could not request a Steam restart. Exit Steam manually.,Não foi possível solicitar a reinicialização da Steam. Encerre a Steam manualmente.
+steam_status_waiting_exit,Waiting for Steam to exit. Keep the launcher open.,Aguardando a Steam encerrar. Mantenha o launcher aberto.
+steam_err_client_running,Exit Steam to apply the shortcut changes.,Encerre a Steam para aplicar as alterações de atalho.
+steam_err_no_cmd,Could not find the system command prompt.,Não foi possível encontrar o prompt de comando do sistema.
+steam_err_proton_prefix,Run the launcher in a Proton prefix to create Steam shortcuts.,Execute o launcher em um prefixo Proton para criar atalhos na Steam.
+steam_err_unsupported_vdf,Steam's shortcuts.vdf has an unsupported format.,O arquivo shortcuts.vdf da Steam possui um formato não suportado.
+steam_err_sign_in_account,Sign in to the Steam account you want to use first.,Faça login primeiro na conta Steam que deseja usar.
+steam_err_sign_in_once,Sign in to Steam once to create a Steam profile.,Faça login na Steam uma vez para criar um perfil Steam.
+steam_err_check_running,Could not check whether Steam is running.,Não foi possível verificar se a Steam está em execução.
+steam_err_read_vdf,Could not read Steam's shortcuts.vdf.,Não foi possível ler o arquivo shortcuts.vdf da Steam.
+steam_err_not_found,Steam installation could not be found.,Não foi possível encontrar a instalação da Steam.
+steam_err_update_failed,Could not update Steam shortcuts. Reopen the launcher to retry.,Não foi possível atualizar os atalhos na Steam. Reabra o launcher para tentar novamente.
+headless_err_install_folder_problem,"The Plutonium install folder ""{}"" can't be used. {} Open the launcher to change it.","A pasta de instalação do Plutonium ""{}"" não pode ser usada. {} Abra o launcher para alterá-la."
+headless_err_usage,Usage: --headless [<game> [--profile <positive numeric ID>]],Uso: --headless [<jogo> [--profile <ID numérico positivo>]]
+headless_err_old_install_folder,This Steam shortcut uses an old install folder. Open the launcher to refresh it.,Este atalho da Steam usa uma pasta de instalação antiga. Abra o launcher para atualizá-lo.
+headless_err_unknown_game,"Unknown game ""{}"".","Jogo desconhecido ""{}""."
+headless_err_set_game_folder,Set the {} game folder in profile {}.,Defina a pasta do jogo {} no perfil {}.
+headless_status_checking_updates,Checking for updates...,Verificando atualizações...
+headless_status_no_internet,"No internet connection, skipping updates.","Sem conexão com a internet, pulando atualizações."
+headless_err_update_launcher,Could not update the launcher: {},Não foi possível atualizar o launcher: {}
+headless_err_client_download_failed,The Plutonium client could not be downloaded.,Não foi possível baixar o cliente do Plutonium.
+headless_err_needs_internet,Plutonium needs an internet connection to update.,O Plutonium precisa de conexão com a internet para atualizar.
+headless_err_not_ready,Plutonium is not ready to start. Open the launcher to repair it.,O Plutonium não está pronto para iniciar. Abra o launcher para repará-lo.
+headless_warn_update_pluto_failed,"Could not update Plutonium, continuing with the installed version.","Não foi possível atualizar o Plutonium, continuando com a versão instalada."
+headless_status_starting,Starting {}...,Iniciando {}...
+plutonium_err_appdata,Failed to read APPDATA path!,Falha ao ler o caminho do APPDATA!
+plutonium_err_absolute_folder,Select an absolute Plutonium install folder.,Selecione uma pasta de instalação absoluta do Plutonium.
+plutonium_err_separate_folder,Choose a separate folder from the regular Plutonium install.,Escolha uma pasta separada da instalação comum do Plutonium.
+plutonium_err_empty_or_existing,Choose an empty folder or an existing Plutonium install (with bin and storage folders).,Escolha uma pasta vazia ou uma instalação existente do Plutonium (com pastas bin e storage).
+plutonium_err_default_is_regular,The default folder points to the regular Plutonium install.,A pasta padrão aponta para a instalação comum do Plutonium.
+plutonium_err_invalid_folder,The configured Plutonium install folder is invalid.,A pasta de instalação do Plutonium configurada é inválida.
+io_err_open_lock,Could not open the lock for {}.,Não foi possível abrir o bloqueio para {}.
+io_err_lock,Could not lock {}.,Não foi possível bloquear {}.

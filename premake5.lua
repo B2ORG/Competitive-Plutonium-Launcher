@@ -125,6 +125,233 @@ newaction {
     end
 }
 
+-- Escape a UTF-8 string as a C++ narrow string literal using \xHH for non-ASCII bytes
+-- so builds under characterset "ASCII" (without /utf-8) produce identical UTF-8 bytes.
+local function cstrquote_utf8(value)
+    if value == nil then
+        return "\"\""
+    end
+    local out = { "\"" }
+    local len = #value
+    for i = 1, len do
+        local b = value:byte(i)
+        if b == 92 then
+            out[#out + 1] = "\\\\"
+        elseif b == 34 then
+            out[#out + 1] = "\\\""
+        elseif b == 10 then
+            out[#out + 1] = "\\n"
+        elseif b == 13 then
+            out[#out + 1] = "\\r"
+        elseif b == 9 then
+            out[#out + 1] = "\\t"
+        elseif b == 7 then
+            out[#out + 1] = "\\a"
+        elseif b == 8 then
+            out[#out + 1] = "\\b"
+        elseif b >= 32 and b <= 126 then
+            out[#out + 1] = string.char(b)
+        else
+            out[#out + 1] = string.format("\\x%02X", b)
+            if i < len then
+                local next_b = value:byte(i + 1)
+                local is_hex = (next_b >= 48 and next_b <= 57)
+                    or (next_b >= 65 and next_b <= 70)
+                    or (next_b >= 97 and next_b <= 102)
+                if is_hex then
+                    out[#out + 1] = "\"\""
+                end
+            end
+        end
+    end
+    out[#out + 1] = "\""
+    return table.concat(out)
+end
+
+-- Minimal RFC 4180 CSV parser supporting UTF-8 BOM, CRLF/LF, and quoted multiline fields.
+local function parse_csv(content)
+    if content:sub(1, 3) == "\239\187\191" then
+        content = content:sub(4)
+    end
+    content = content:gsub("\r\n", "\n"):gsub("\r", "\n")
+
+    local rows = {}
+    local row = {}
+    local field = {}
+    local in_quotes = false
+    local i = 1
+    local len = #content
+
+    while i <= len do
+        local ch = content:sub(i, i)
+        if in_quotes then
+            if ch == "\"" then
+                if i < len and content:sub(i + 1, i + 1) == "\"" then
+                    field[#field + 1] = "\""
+                    i = i + 2
+                else
+                    in_quotes = false
+                    i = i + 1
+                end
+            else
+                field[#field + 1] = ch
+                i = i + 1
+            end
+        else
+            if ch == "\"" and #field == 0 then
+                in_quotes = true
+                i = i + 1
+            elseif ch == "," then
+                row[#row + 1] = table.concat(field)
+                field = {}
+                i = i + 1
+            elseif ch == "\n" then
+                row[#row + 1] = table.concat(field)
+                field = {}
+                if not (#row == 1 and row[1] == "") then
+                    rows[#rows + 1] = row
+                end
+                row = {}
+                i = i + 1
+            else
+                field[#field + 1] = ch
+                i = i + 1
+            end
+        end
+    end
+
+    assert(not in_quotes, "Unterminated quoted field in localization CSV")
+    if #field > 0 or #row > 0 then
+        row[#row + 1] = table.concat(field)
+        if not (#row == 1 and row[1] == "") then
+            rows[#rows + 1] = row
+        end
+    end
+
+    return rows
+end
+
+newaction {
+    trigger = "generate-localization",
+    description = "Generates compiled rodata localization tables from localization/strings.csv.",
+    onWorkspace = function(wks)
+        local csv_path = path.join(_MAIN_SCRIPT_DIR, "localization/strings.csv")
+        local csv_file = assert(io.open(csv_path, "rb"), "Could not open " .. csv_path)
+        local csv_content = assert(csv_file:read("*a"))
+        csv_file:close()
+
+        local rows = parse_csv(csv_content)
+        assert(#rows >= 2, "localization/strings.csv must have a header row and at least one entry")
+
+        local header = rows[1]
+        assert(#header >= 2, "localization/strings.csv must have key and at least one language column")
+
+        local languages = {}
+        local seen_langs = {}
+        for col = 2, #header do
+            local raw = header[col]
+            local code = raw:gsub("%s*%b()", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+            assert(code:match("^[a-z][a-z0-9_]*$"), "Invalid language column header: " .. raw)
+            assert(not seen_langs[code], "Duplicate language code in CSV: " .. code)
+            seen_langs[code] = true
+            languages[#languages + 1] = code
+        end
+
+        local entries = {}
+        local seen_keys = {}
+        for r = 2, #rows do
+            local cols = rows[r]
+            local key = (cols[1] or ""):gsub("^%s+", ""):gsub("%s+$", "")
+            assert(key:match("^[a-z][a-z0-9_]*$"), "Invalid entry key at CSV row " .. r .. ": " .. key)
+            assert(not seen_keys[key], "Duplicate entry key in CSV: " .. key)
+            seen_keys[key] = true
+
+            local en_text = cols[2] or ""
+            assert(en_text ~= "", "Empty English string for key: " .. key)
+
+            local values = {}
+            for lang_idx = 1, #languages do
+                local cell = cols[lang_idx + 1]
+                if cell == nil or cell == "" then
+                    cell = en_text
+                end
+                values[lang_idx] = cell
+            end
+
+            entries[#entries + 1] = { key = key, values = values }
+        end
+
+        local out = {}
+        out[#out + 1] = "//"
+        out[#out + 1] = "// Automatically generated by premake5 from localization/strings.csv, do not touch!"
+        out[#out + 1] = "//"
+        out[#out + 1] = ""
+        out[#out + 1] = "#pragma once"
+        out[#out + 1] = ""
+        out[#out + 1] = "#include <array>"
+        out[#out + 1] = "#include <cstddef>"
+        out[#out + 1] = "#include <string_view>"
+        out[#out + 1] = ""
+        out[#out + 1] = "namespace localization"
+        out[#out + 1] = "{"
+        out[#out + 1] = "\tenum class language : size_t"
+        out[#out + 1] = "\t{"
+        for _, code in ipairs(languages) do
+            out[#out + 1] = "\t\t" .. code .. ","
+        end
+        out[#out + 1] = "\t\tcount"
+        out[#out + 1] = "\t};"
+        out[#out + 1] = ""
+        out[#out + 1] = "\tenum class entry : size_t"
+        out[#out + 1] = "\t{"
+        for _, item in ipairs(entries) do
+            out[#out + 1] = "\t\t" .. item.key .. ","
+        end
+        out[#out + 1] = "\t\tcount"
+        out[#out + 1] = "\t};"
+        out[#out + 1] = ""
+        out[#out + 1] = "\tinline constexpr std::array<std::string_view, static_cast<size_t>(language::count)> language_codes ="
+        out[#out + 1] = "\t{"
+        for _, code in ipairs(languages) do
+            out[#out + 1] = "\t\t" .. cstrquote_utf8(code) .. ","
+        end
+        out[#out + 1] = "\t};"
+        out[#out + 1] = ""
+        out[#out + 1] = "\tinline constexpr std::array<std::array<std::string_view, static_cast<size_t>(entry::count)>, static_cast<size_t>(language::count)> table ="
+        out[#out + 1] = "\t{"
+        for lang_idx, _ in ipairs(languages) do
+            out[#out + 1] = "\t\tstd::array<std::string_view, static_cast<size_t>(entry::count)>"
+            out[#out + 1] = "\t\t{"
+            for _, item in ipairs(entries) do
+                out[#out + 1] = "\t\t\t" .. cstrquote_utf8(item.values[lang_idx]) .. ","
+            end
+            out[#out + 1] = "\t\t},"
+        end
+        out[#out + 1] = "\t};"
+        out[#out + 1] = "}"
+        out[#out + 1] = ""
+
+        local generated = table.concat(out, "\n")
+        local out_dir = path.join(wks.location, "src")
+        os.mkdir(out_dir)
+        local out_path = path.join(out_dir, "localization_data.hpp")
+
+        local existing = nil
+        local old_file = io.open(out_path, "rb")
+        if old_file ~= nil then
+            existing = old_file:read("*a")
+            old_file:close()
+        end
+
+        if existing ~= generated then
+            local header_file = assert(io.open(out_path, "wb"))
+            header_file:write(generated)
+            header_file:close()
+            print(string.format("Generated %s (%d languages, %d entries)", out_path, #languages, #entries))
+        end
+    end
+}
+
 dependencies.load()
 
 workspace "competitive-pluto-launcher"
@@ -166,7 +393,7 @@ project "competitive-pluto-launcher"
     includedirs { "./src", "%{prj.location}/src" }
     resincludedirs { "$(ProjectDir)src" }
 
-    prebuildcommands { "pushd %{_MAIN_SCRIPT_DIR}", "premake5 generate-buildinfo", "popd" }
+    prebuildcommands { "pushd %{_MAIN_SCRIPT_DIR}", "premake5 generate-buildinfo", "premake5 generate-localization", "popd" }
 
     dependencies.imports()
 
