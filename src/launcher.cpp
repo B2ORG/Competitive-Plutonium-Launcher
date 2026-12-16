@@ -9,6 +9,7 @@
 #include "components/steam_shortcuts.hpp"
 #include "components/dxvk.hpp"
 #include "components/tools.hpp"
+#include "components/localization.hpp"
 
 #include "ui/intro.hpp"
 #include "ui/title_bar.hpp"
@@ -158,6 +159,8 @@ namespace launcher
 			config::save();
 		}
 
+		localization::set_language(config::info.language);
+
 		auto username = config::info.username;
 		utils::string::trim(username);
 		name_prompt_pending = !this->headless_ && (this->first_start_ || username.empty());
@@ -205,7 +208,7 @@ namespace launcher
 	#ifndef DEBUG
 		if (get()->online_)
 		{
-			overlay::run_task("UPDATING LAUNCHER", [](const overlay::progress& progress)
+			overlay::run_task(std::string{ localization::get(localization::entry::launcher_updating) }, [](const overlay::progress& progress)
 			{
 				updater::self::run(progress);
 			});
