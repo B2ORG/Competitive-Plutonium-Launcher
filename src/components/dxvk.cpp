@@ -2,6 +2,7 @@
 
 #include "dxvk.hpp"
 
+#include "localization.hpp"
 #include "profiles.hpp"
 #include "ui/overlay.hpp"
 #include <utils/finally.hpp>
@@ -50,9 +51,10 @@ namespace dxvk
 
 		using file_handle = std::unique_ptr<void, close_handle>;
 
-		std::runtime_error file_error(const char* operation)
+		std::runtime_error file_error(const localization::entry operation)
 		{
-			return std::runtime_error(std::format("{} (Windows error {})", operation, GetLastError()));
+			return std::runtime_error(localization::format(localization::entry::dxvk_err_windows_error,
+				localization::get(operation), GetLastError()));
 		}
 
 		std::string fetch(const std::string& url, const std::string& label, const size_t limit,
@@ -66,7 +68,7 @@ namespace dxvk
 			});
 			if (body.size() > limit)
 			{
-				throw std::runtime_error("DXVK download exceeds its size limit.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_size_limit));
 			}
 			return body;
 		}
@@ -106,7 +108,9 @@ namespace dxvk
 			{
 				try
 				{
-					cached = fetch(std::string{ release_api }, "Checking DXVK releases...", 4 * 1024 * 1024, progress);
+					cached = fetch(std::string{ release_api },
+						std::string(localization::get(localization::entry::dxvk_status_checking_releases)),
+						4 * 1024 * 1024, progress);
 				}
 				catch (...)
 				{
@@ -127,7 +131,7 @@ namespace dxvk
 			rapidjson::Document json;
 			if (json.Parse(body.data(), body.size()).HasParseError() || !json.IsArray())
 			{
-				throw std::runtime_error("Invalid DXVK release metadata.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_invalid_metadata));
 			}
 
 			const std::string prefix{ 'v', major, '.' };
@@ -161,10 +165,10 @@ namespace dxvk
 					}
 				}
 
-				throw std::runtime_error(std::format("DXVK {} has no matching archive.", tag));
+				throw std::runtime_error(localization::format(localization::entry::dxvk_err_no_matching_archive, tag));
 			}
 
-			throw std::runtime_error(std::format("No DXVK {}.x release was found.", major));
+			throw std::runtime_error(localization::format(localization::entry::dxvk_err_no_release_found, major));
 		}
 
 		std::string unzip_gzip(std::string_view gzip, const overlay::progress& progress)
@@ -172,7 +176,7 @@ namespace dxvk
 			z_stream stream{};
 			if (inflateInit2(&stream, MAX_WBITS + 16) != Z_OK)
 			{
-				throw std::runtime_error("Could not initialize DXVK decompression.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_init_decompress));
 			}
 			const auto end = utils::finally([&] { inflateEnd(&stream); });
 			stream.next_in = reinterpret_cast<const Bytef*>(gzip.data());
@@ -187,7 +191,7 @@ namespace dxvk
 				const auto count = buffer.size() - stream.avail_out;
 				if ((result != Z_OK && result != Z_STREAM_END) || count > max_archive - tar.size())
 				{
-					throw std::runtime_error("Invalid or oversized DXVK gzip archive.");
+					throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_invalid_gzip));
 				}
 				tar.append(buffer.data(), count);
 				if (result == Z_STREAM_END && stream.avail_in == 0)
@@ -196,7 +200,7 @@ namespace dxvk
 				}
 				if (result == Z_STREAM_END || progress.cancelled())
 				{
-					throw std::runtime_error("DXVK decompression did not finish.");
+					throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_decompress_unfinished));
 				}
 			}
 		}
@@ -213,7 +217,7 @@ namespace dxvk
 			const auto end = field.find_last_not_of(' ');
 			if (start == std::string_view::npos)
 			{
-				throw std::runtime_error("Invalid DXVK tar number.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_invalid_tar_number));
 			}
 			field = field.substr(start, end - start + 1);
 			uint64_t number{};
@@ -221,7 +225,7 @@ namespace dxvk
 			const auto parsed = std::from_chars(field.data(), last, number, 8);
 			if (parsed.ec != std::errc{} || parsed.ptr != last)
 			{
-				throw std::runtime_error("Invalid DXVK tar number.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_invalid_tar_number));
 			}
 			return number;
 		}
@@ -350,7 +354,7 @@ namespace dxvk
 				long_name = {};
 				skip_next = false;
 			}
-			throw std::runtime_error("The DXVK archive has no valid x86 d3d9.dll.");
+			throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_no_valid_dll));
 		}
 
 		std::string hex(const unsigned char* bytes, const size_t size)
@@ -374,7 +378,7 @@ namespace dxvk
 				reinterpret_cast<const BYTE*>(bytes.data()), static_cast<DWORD>(bytes.size()), hash.data(), &size)
 				|| size != hash.size())
 			{
-				throw file_error("Could not hash d3d9.dll");
+				throw file_error(localization::entry::dxvk_err_hash_dll);
 			}
 			return hex(hash.data(), hash.size());
 		}
@@ -390,7 +394,7 @@ namespace dxvk
 			BY_HANDLE_FILE_INFORMATION info{};
 			if (!GetFileInformationByHandle(file.get(), &info))
 			{
-				throw file_error("Could not identify d3d9.dll");
+				throw file_error(localization::entry::dxvk_err_identify_dll);
 			}
 			return info;
 		}
@@ -406,7 +410,7 @@ namespace dxvk
 				{
 					return {};
 				}
-				throw file_error("Could not open d3d9.dll");
+				throw file_error(localization::entry::dxvk_err_open_dll);
 			}
 			return file_handle(file);
 		}
@@ -416,7 +420,7 @@ namespace dxvk
 			FILE_DISPOSITION_INFO disposition{ TRUE };
 			if (!SetFileInformationByHandle(file.get(), FileDispositionInfo, &disposition, sizeof(disposition)))
 			{
-				throw file_error("Could not remove the launcher-installed d3d9.dll");
+				throw file_error(localization::entry::dxvk_err_remove_dll);
 			}
 			file.reset();
 		}
@@ -449,7 +453,7 @@ namespace dxvk
 			DWORD read{};
 			if (!ReadFile(file.get(), bytes.data(), info.nFileSizeLow, &read, nullptr) || read != info.nFileSizeLow)
 			{
-				throw file_error("Could not read d3d9.dll");
+				throw file_error(localization::entry::dxvk_err_read_dll);
 			}
 			return sha256(bytes) == candidate->hash ? &*candidate : nullptr;
 		}
@@ -459,7 +463,7 @@ namespace dxvk
 			GUID guid{};
 			if (FAILED(CoCreateGuid(&guid)))
 			{
-				throw std::runtime_error("Could not name the DXVK temporary file.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_name_temp));
 			}
 			return directory / std::format("{}-{}.tmp", prefix,
 				hex(reinterpret_cast<const unsigned char*>(&guid), sizeof(guid)));
@@ -472,7 +476,7 @@ namespace dxvk
 				nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file == INVALID_HANDLE_VALUE)
 			{
-				throw file_error("Could not create a DXVK temporary file");
+				throw file_error(localization::entry::dxvk_err_create_temp);
 			}
 			return file_handle(file);
 		}
@@ -492,7 +496,7 @@ namespace dxvk
 			if (!WriteFile(file.get(), bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr)
 				|| written != bytes.size() || !FlushFileBuffers(file.get()))
 			{
-				throw file_error("Could not write a DXVK temporary file");
+				throw file_error(localization::entry::dxvk_err_write_temp);
 			}
 		}
 
@@ -514,8 +518,8 @@ namespace dxvk
 		{
 			if (!rename_file(file, target, replace))
 			{
-				throw file_error(replace ? "Could not save DXVK's ownership records"
-					: "Could not put DXVK's d3d9.dll in the game folder");
+				throw file_error(replace ? localization::entry::dxvk_err_save_records
+					: localization::entry::dxvk_err_put_dll);
 			}
 		}
 
@@ -530,7 +534,7 @@ namespace dxvk
 					return {};
 				}
 				// locked or no access: the records are fine, just not readable right now
-				throw std::runtime_error("Could not read DXVK's ownership records.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_read_records));
 			}
 			const std::string bytes{ std::istreambuf_iterator<char>(stream), {} };
 			stream.close();
@@ -543,7 +547,7 @@ namespace dxvk
 				corrupt += ".corrupt";
 				if (!MoveFileExW(path.c_str(), corrupt.c_str(), MOVEFILE_REPLACE_EXISTING))
 				{
-					throw file_error("Could not set aside DXVK's unreadable ownership records");
+					throw file_error(localization::entry::dxvk_err_set_aside_records);
 				}
 				printf("dxvk: ownership records were unreadable, moved them to %s\n",
 					utils::io::path_to_utf8(corrupt).c_str());
@@ -784,7 +788,7 @@ namespace dxvk
 			}
 			else if (enabled)
 			{
-				throw std::runtime_error("Set a valid game folder before installing DXVK.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_invalid_game_folder));
 			}
 
 			const auto folder = utils::io::path_to_utf8(directory);
@@ -816,7 +820,7 @@ namespace dxvk
 
 			if (existing && old_id.empty())
 			{
-				throw std::runtime_error("Kept the existing unmanaged d3d9.dll.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_kept_unmanaged));
 			}
 
 			const auto has_selected = has_branch(old_version, major);
@@ -827,8 +831,8 @@ namespace dxvk
 			if (!online)
 			{
 				throw std::runtime_error(old_version.empty()
-					? std::format("{} will be installed once the launcher is online.", settings.dxvk_branch)
-					: std::format("{} will be installed once the launcher is online, {} is still in use.",
+					? localization::format(localization::entry::dxvk_err_offline_install, settings.dxvk_branch)
+					: localization::format(localization::entry::dxvk_err_offline_update,
 						settings.dxvk_branch, old_version));
 			}
 
@@ -851,9 +855,10 @@ namespace dxvk
 				printf("dxvk: %s is already installed for %s\n", version.tag.c_str(), settings.id.c_str());
 				return;
 			}
-			const auto gzip = fetch(version.url, std::format("Downloading DXVK {}...", version.tag),
+			const auto gzip = fetch(version.url,
+				localization::format(localization::entry::dxvk_status_downloading, version.tag),
 				max_download, progress);
-			if (!progress("Extracting DXVK d3d9.dll...", -1.0f))
+			if (!progress(localization::c_str(localization::entry::dxvk_status_extracting), -1.0f))
 			{
 				return;
 			}
@@ -890,7 +895,7 @@ namespace dxvk
 			const auto target = directory / dll_name;
 			if (existing && !rename_file(existing, unique_path(directory, ".launcher-dxvk-previous"), false))
 			{
-				throw file_error("Could not replace d3d9.dll in the game folder");
+				throw file_error(localization::entry::dxvk_err_replace_dll);
 			}
 			try
 			{
@@ -953,7 +958,7 @@ namespace dxvk
 			const file_handle mutex(CreateMutexW(nullptr, FALSE, L"Local\\CompetitivePluto.DXVK"));
 			if (!mutex)
 			{
-				throw file_error("Could not coordinate DXVK updates");
+				throw file_error(localization::entry::dxvk_err_coordinate);
 			}
 
 			// another launcher (GUI or a Steam shortcut) may be updating DXVK right now
@@ -961,7 +966,7 @@ namespace dxvk
 			auto status = WaitForSingleObject(mutex.get(), 0);
 			while (status == WAIT_TIMEOUT && std::chrono::steady_clock::now() < deadline)
 			{
-				if (!progress("Waiting for another DXVK update...", -1.0f))
+				if (!progress(localization::c_str(localization::entry::dxvk_status_waiting_other), -1.0f))
 				{
 					return {};
 				}
@@ -969,7 +974,7 @@ namespace dxvk
 			}
 			if (status != WAIT_OBJECT_0 && status != WAIT_ABANDONED)
 			{
-				throw std::runtime_error("Another DXVK update is still running.");
+				throw std::runtime_error(localization::c_str(localization::entry::dxvk_err_still_running));
 			}
 			const auto unlock = utils::finally([&] { ReleaseMutex(mutex.get()); });
 			sync_game(settings, online, check_updates, progress);
@@ -979,7 +984,7 @@ namespace dxvk
 			printf("dxvk: %s\n", e.what());
 			if (!progress.cancelled())
 			{
-				return std::format("DXVK: {}", e.what());
+				return localization::format(localization::entry::dxvk_err_prefix, e.what());
 			}
 		}
 		return {};
@@ -1082,7 +1087,8 @@ namespace dxvk
 
 		const auto visible = queued_visible;
 		const auto online = launcher::get()->online_;
-		const auto started = overlay::run_task(visible ? "DXVK" : "Updating DXVK...",
+		const auto started = overlay::run_task(
+			localization::c_str(visible ? localization::entry::dxvk_task_title : localization::entry::dxvk_task_updating),
 			[games, online](const overlay::progress& progress)
 		{
 			for (const auto& settings : games)

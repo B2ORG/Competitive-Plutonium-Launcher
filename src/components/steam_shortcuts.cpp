@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "steam_shortcuts.hpp"
+#include "localization.hpp"
 #include "profiles.hpp"
 #include <utils/finally.hpp>
 #include <utils/plutonium.hpp>
@@ -120,7 +121,7 @@ namespace steam_shortcuts
 
 			if (utils::io::read_file(path.wstring()) != script && !utils::io::write_file_atomically(path, script))
 			{
-				throw std::runtime_error("Could not write the shortcut's batch file.");
+				throw std::runtime_error(localization::c_str(localization::entry::steam_err_write_batch));
 			}
 		}
 
@@ -186,8 +187,7 @@ namespace steam_shortcuts
 					{
 						unreadable_batches.insert(batch_name(profile.id, state.legacy_shortcuts_profile, game->id));
 					}
-					warning = std::format("The settings of profile \"{}\" could not be read, "
-						"its Steam shortcuts were left as they are.", profile.name);
+					warning = localization::format(localization::entry::steam_warn_unreadable_profile, profile.name);
 					continue;
 				}
 
@@ -295,13 +295,13 @@ namespace steam_shortcuts
 				sync();
 				if (reopen && !run_steam(nullptr, root, nullptr))
 				{
-					sync_status = "Steam could not reopen. Open Steam manually.";
+					sync_status = localization::get(localization::entry::steam_err_reopen_failed);
 				}
 			}
 			else if (!restarting_steam.empty() && now >= restart_deadline)
 			{
 				restarting_steam.clear();
-				sync_status = "Steam did not exit. Close running games and try again.";
+				sync_status = localization::get(localization::entry::steam_err_did_not_exit);
 				retry_at = now + 3s;
 			}
 		}
@@ -321,8 +321,9 @@ namespace steam_shortcuts
 	void restart_steam(const HWND owner)
 	{
 		if (!can_restart_steam() || MessageBoxW(owner,
-			L"Restarting Steam is going to close all games launched through Steam.\n\nRestart Steam now?",
-			L"Restart Steam", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
+			localization::get_wide(localization::entry::steam_dialog_restart_body).c_str(),
+			localization::get_wide(localization::entry::steam_dialog_restart_title).c_str(),
+			MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
 		{
 			return;
 		}
@@ -330,14 +331,14 @@ namespace steam_shortcuts
 		const auto root = utils::steam::shortcut_root();
 		if (root.empty() || !run_steam(owner, root, L"-shutdown"))
 		{
-			sync_status = "Could not request a Steam restart. Exit Steam manually.";
+			sync_status = localization::get(localization::entry::steam_err_request_restart);
 			return;
 		}
 		restarting_steam = root;
 		const auto now = std::chrono::steady_clock::now();
 		restart_deadline = now + 60s;
 		retry_at = now;
-		sync_status = "Waiting for Steam to exit. Keep the launcher open.";
+		sync_status = localization::get(localization::entry::steam_status_waiting_exit);
 	}
 
 	const std::string& status()

@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "profiles.hpp"
+#include "localization.hpp"
 #include "steam_shortcuts.hpp"
 #include "dxvk.hpp"
 #include "updater.hpp"
@@ -17,6 +18,7 @@ namespace profiles
 		unsigned int loaded_profile = 0;
 		bool can_save_snapshot = false;
 		std::string last_save_error;
+		std::optional<localization::entry> recovery_notice_entry;
 		std::string recovery_notice;
 		std::string active_profile_name;
 		std::size_t profile_count = 0;
@@ -39,7 +41,8 @@ namespace profiles
 
 		std::unique_ptr<utils::io::file_lock> lock_store()
 		{
-			return std::make_unique<utils::io::file_lock>(data_directory() / "state.lock", "the profile store");
+			return std::make_unique<utils::io::file_lock>(data_directory() / "state.lock",
+				localization::get(localization::entry::profiles_lock_name));
 		}
 
 		std::filesystem::path state_path()
@@ -86,7 +89,7 @@ namespace profiles
 				|| !state.legacy_shortcuts_profile || state.legacy_shortcuts_profile >= state.next_id
 				|| std::ranges::find(state.entries, state.active, &entry::id) == state.entries.end())
 			{
-				throw std::runtime_error("The profile index could not be read.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_read_index));
 			}
 
 			std::unordered_set<unsigned int> ids;
@@ -94,7 +97,7 @@ namespace profiles
 			{
 				if (!item.id || item.id >= state.next_id || item.name.empty() || !ids.insert(item.id).second)
 				{
-					throw std::runtime_error("The profile index has invalid entries.");
+					throw std::runtime_error(localization::c_str(localization::entry::profiles_err_invalid_entries));
 				}
 			}
 			return state;
@@ -105,7 +108,7 @@ namespace profiles
 			const auto data = JS::serializeStruct(state);
 			if (!utils::io::write_file_atomically(state_path(), data))
 			{
-				throw std::runtime_error("Could not save the profile index.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_save_index));
 			}
 			if (!utils::io::write_file_atomically(state_backup_path(), data))
 			{
@@ -148,7 +151,7 @@ namespace profiles
 			const auto ids = readable_profile_ids();
 			if (ids.empty())
 			{
-				throw std::runtime_error("The profile index could not be read and no profile could be recovered.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_unrecoverable));
 			}
 
 			index backup;
@@ -179,9 +182,10 @@ namespace profiles
 			std::error_code ec;
 			std::filesystem::copy_file(state_path(), corrupt, std::filesystem::copy_options::overwrite_existing, ec);
 			write_index(state);
-			recovery_notice = names_lost
-				? "The profile list was damaged and has been rebuilt. Some profile names were lost, rename them again."
-				: "The profile list was damaged and has been restored from its backup.";
+			recovery_notice_entry = names_lost
+				? localization::entry::profiles_notice_rebuilt_names_lost
+				: localization::entry::profiles_notice_restored_backup;
+			recovery_notice = localization::get(*recovery_notice_entry);
 			log(recovery_notice);
 			return state;
 		}
@@ -193,7 +197,7 @@ namespace profiles
 			document.Parse(data.data(), data.size());
 			if (!document.IsObject())
 			{
-				throw std::runtime_error("Could not serialize the profile settings.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_serialize_settings));
 			}
 
 			// Migration is a one-time launcher action. The index keeps its state across profiles.
@@ -203,7 +207,7 @@ namespace profiles
 			if (!document.Accept(writer)
 				|| !utils::io::write_file_atomically(snapshot_path(id), { buffer.GetString(), buffer.GetSize() }))
 			{
-				throw std::runtime_error("Could not save the profile settings.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_save_settings));
 			}
 		}
 
@@ -276,7 +280,7 @@ namespace profiles
 					return id;
 				}
 			}
-			throw std::runtime_error("No profile IDs are available.");
+			throw std::runtime_error(localization::c_str(localization::entry::profiles_err_no_ids));
 		}
 
 		// Strict on purpose, unlike utils::string::from_utf8: invalid UTF-8 gives an empty
@@ -299,7 +303,7 @@ namespace profiles
 			const auto first = name.find_first_not_of(whitespace);
 			if (first == std::string::npos)
 			{
-				throw std::runtime_error("Enter a profile name.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_empty_name));
 			}
 
 			name = name.substr(first, name.find_last_not_of(whitespace) - first + 1);
@@ -307,7 +311,7 @@ namespace profiles
 			if (wide.empty() || wide.size() > 48 || std::ranges::any_of(name, [](const unsigned char c)
 				{ return c < 32 || c == 127; }))
 			{
-				throw std::runtime_error("Use up to 48 characters without control characters.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_invalid_name));
 			}
 
 			for (const auto& item : state.entries)
@@ -316,7 +320,7 @@ namespace profiles
 				if (item.id != ignored_id
 					&& CompareStringOrdinal(wide.c_str(), -1, existing.c_str(), -1, TRUE) == CSTR_EQUAL)
 				{
-					throw std::runtime_error("A profile with that name already exists.");
+					throw std::runtime_error(localization::c_str(localization::entry::profiles_err_duplicate_name));
 				}
 			}
 			return name;
@@ -327,7 +331,7 @@ namespace profiles
 			const auto item = std::ranges::find(state.entries, id, &entry::id);
 			if (item == state.entries.end())
 			{
-				throw std::runtime_error(std::format("Profile {} no longer exists.", id));
+				throw std::runtime_error(localization::format(localization::entry::profiles_err_not_found, id));
 			}
 			return item;
 		}
@@ -337,7 +341,7 @@ namespace profiles
 			config::user_config settings;
 			if (!read_json(snapshot_path(id), settings))
 			{
-				throw std::runtime_error(std::format("Settings for profile {} are missing or unreadable.", id));
+				throw std::runtime_error(localization::format(localization::entry::profiles_err_missing_settings, id));
 			}
 			return settings;
 		}
@@ -360,13 +364,14 @@ namespace profiles
 		{
 			if (state.active != loaded_profile)
 			{
-				throw std::runtime_error("Another launcher changed the active profile. Reopen this launcher.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_changed_elsewhere));
 			}
 		}
 
 		// Runs the settings-change hooks once the new profile is active.
 		void apply_switched_config(const config::user_config& previous)
 		{
+			localization::set_language(config::info.language);
 			launcher::set_game_selection(config::info.last_game);
 			steam_shortcuts::sync();
 
@@ -459,6 +464,7 @@ namespace profiles
 			const auto refresh_live = !live_config_valid
 				|| JS::serializeStruct(config::info) != JS::serializeStruct(settings);
 			config::info = std::move(settings);
+			localization::set_language(config::info.language);
 			can_save_snapshot = true;
 			remember_game_folders();
 			if (refresh_live && may_write_live && !config::save_live())
@@ -486,7 +492,7 @@ namespace profiles
 				remember_active(state);
 				if (!can_save_snapshot)
 				{
-					throw std::runtime_error("Could not recover the active settings. Switch to a readable profile before saving.");
+					throw std::runtime_error(localization::c_str(localization::entry::profiles_err_recover_active));
 				}
 
 				if (config::info.migrated_pluto_files && !state.migrated_pluto_files)
@@ -504,7 +510,7 @@ namespace profiles
 			}
 			else if (!config::save_live())
 			{
-				throw std::runtime_error("Could not write launcher-config.json.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_write_live));
 			}
 
 			last_save_error.clear();
@@ -525,6 +531,10 @@ namespace profiles
 
 	const std::string& load_notice()
 	{
+		if (recovery_notice_entry)
+		{
+			recovery_notice = localization::get(*recovery_notice_entry);
+		}
 		return recovery_notice;
 	}
 
@@ -592,12 +602,11 @@ namespace profiles
 		catch (const std::exception& e)
 		{
 			log(e.what());
-			throw std::runtime_error("The profile list could not be read. Open the launcher to repair it.");
+			throw std::runtime_error(localization::c_str(localization::entry::profiles_err_list_unreadable_launch));
 		}
 		if (std::ranges::find(state.entries, id, &entry::id) == state.entries.end())
 		{
-			throw std::runtime_error("The profile of this Steam shortcut was deleted. "
-				"Open the launcher and restart Steam to remove the shortcut.");
+			throw std::runtime_error(localization::c_str(localization::entry::profiles_err_deleted_shortcut));
 		}
 		migrate_tool_selections(state);
 		return read_profile(id);
@@ -660,7 +669,7 @@ namespace profiles
 			check_active(state);
 			if (id == state.active || state.entries.size() == 1)
 			{
-				throw std::runtime_error("The active or last profile cannot be deleted.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_cannot_delete_active));
 			}
 
 			state.entries.erase(find_entry(state, id));
@@ -682,7 +691,7 @@ namespace profiles
 	{
 		if (switching_blocked())
 		{
-			throw std::runtime_error("Wait for the current launch or update to finish.");
+			throw std::runtime_error(localization::c_str(localization::entry::profiles_err_wait_busy));
 		}
 
 		const auto previous = config::info;
@@ -699,7 +708,7 @@ namespace profiles
 			config::user_config settings;
 			if (!read_json(snapshot_path(find_entry(state, id)->id), settings))
 			{
-				throw std::runtime_error("That profile's settings file is missing or corrupt.");
+				throw std::runtime_error(localization::c_str(localization::entry::profiles_err_corrupt_settings));
 			}
 
 			if (can_save_snapshot)

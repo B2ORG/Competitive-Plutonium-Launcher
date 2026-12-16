@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "bootstrapper.hpp"
+#include "localization.hpp"
 #include "updater.hpp"
 
 #include <ui/overlay.hpp>
@@ -134,7 +135,7 @@ namespace updater
 				if (!MoveFileExW(source.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 				{
 					const auto error = GetLastError();
-					throw std::runtime_error(std::format("Could not replace {} (error {})",
+					throw std::runtime_error(localization::format(localization::entry::updater_err_replace_file,
 						utils::io::path_to_utf8(target), error));
 				}
 			}
@@ -192,7 +193,8 @@ namespace updater
 
 				for (size_t i = 0; i < files.size(); ++i)
 				{
-					if (!report(progress, std::format("Installing Plutonium files ({}/{})", i + 1, files.size()),
+					if (!report(progress,
+						localization::format(localization::entry::updater_status_installing_pluto, i + 1, files.size()),
 						static_cast<float>(i) / static_cast<float>(files.size())))
 					{
 						return false;
@@ -217,7 +219,7 @@ namespace updater
 
 						if (!entry)
 						{
-							throw std::runtime_error(std::format("Could not record new Plutonium file {}", name));
+							throw std::runtime_error(localization::format(localization::entry::updater_err_record_file, name));
 						}
 					}
 
@@ -276,13 +278,13 @@ namespace updater
 				printf("updater: cdn json parse error (code %d) at offset %zu\n",
 					static_cast<int>(doc.GetParseError()), doc.GetErrorOffset());
 				printf("updater: response started with: %.200s\n", data.c_str());
-				throw std::runtime_error("Invalid JSON received from cdn.plutoniummod.com");
+				throw std::runtime_error(localization::c_str(localization::entry::updater_err_invalid_cdn_json));
 			}
 
 			if (!doc.IsObject())
 			{
 				printf("updater: cdn json is not an object, response started with: %.200s\n", data.c_str());
-				throw std::runtime_error("Updater response is not an object");
+				throw std::runtime_error(localization::c_str(localization::entry::updater_err_not_object));
 			}
 
 			// rapidjson asserts/crashes on missing keys, so check them and say which one is bad
@@ -291,7 +293,7 @@ namespace updater
 				if (!obj.IsObject() || !obj.HasMember(key))
 				{
 					printf("updater: cdn json is missing \"%s\"\n", key);
-					throw std::runtime_error(std::format("Updater response is missing \"{}\"", key));
+					throw std::runtime_error(localization::format(localization::entry::updater_err_missing_key, key));
 				}
 
 				const auto& value = obj[key];
@@ -302,7 +304,7 @@ namespace updater
 				if (!valid)
 				{
 					printf("updater: cdn json \"%s\" has the wrong type (expected %s)\n", key, type);
-					throw std::runtime_error(std::format("Updater response has a bad \"{}\"", key));
+					throw std::runtime_error(localization::format(localization::entry::updater_err_bad_key, key));
 				}
 
 				return value;
@@ -332,7 +334,7 @@ namespace updater
 
 				if (!valid_update_path(file.name))
 				{
-					throw std::runtime_error(std::format("Invalid Plutonium file name: {}", file.name));
+					throw std::runtime_error(localization::format(localization::entry::updater_err_invalid_filename, file.name));
 				}
 
 				info.files.push_back(std::move(file));
@@ -345,12 +347,12 @@ namespace updater
 
 			if (info.files.empty())
 			{
-				throw std::runtime_error("Plutonium update manifest contains no client files");
+				throw std::runtime_error(localization::c_str(localization::entry::updater_err_no_client_files));
 			}
 
 			if (info.base_url.empty())
 			{
-				throw std::runtime_error("Plutonium update manifest has no download URL");
+				throw std::runtime_error(localization::c_str(localization::entry::updater_err_no_download_url));
 			}
 
 			return info;
@@ -359,7 +361,7 @@ namespace updater
 		static void run_update(const std::filesystem::path& base_path, const std::filesystem::path& transaction,
 			const progress_callback& progress)
 		{
-			const auto checking = "Checking for Plutonium updates...";
+			const auto checking = std::string(localization::get(localization::entry::updater_status_checking_pluto));
 			if (!report(progress, checking, -1.0f))
 			{
 				return;
@@ -410,7 +412,8 @@ namespace updater
 			{
 				const auto& file = remote_info.files[i];
 
-				if (!report(progress, std::format("Verifying Plutonium files ({}/{})", i + 1, total),
+				if (!report(progress,
+					localization::format(localization::entry::updater_status_verifying_pluto, i + 1, total),
 					static_cast<float>(i) / static_cast<float>(total)))
 				{
 					printf("updater: cancelled while verifying (at %s, file %zu/%zu)\n",
@@ -430,7 +433,8 @@ namespace updater
 			for (std::size_t i = 0; i < outdated.size(); ++i)
 			{
 				const auto& file = *outdated[i];
-				const auto status = std::format("Downloading Plutonium files ({}/{})", i + 1, outdated.size());
+				const auto status = localization::format(localization::entry::updater_status_downloading_pluto,
+					i + 1, outdated.size());
 				const auto url = remote_info.base_url + file.hash;
 				const auto destination = base_path / file.name;
 				const auto download = transaction / "staged" / file.name;
@@ -457,14 +461,14 @@ namespace updater
 
 				if (std::filesystem::exists(download))
 				{
-					throw std::runtime_error(std::format("Duplicate Plutonium file {}", file.name));
+					throw std::runtime_error(localization::format(localization::entry::updater_err_duplicate_file, file.name));
 				}
 				utils::plutonium::require_install_path();
 				utils::http::download_file(url, download, file_progress);
 
 				if (!verify_file(download, file.hash))
 				{
-					throw std::runtime_error(std::format("Download failed verification: {}", file.name));
+					throw std::runtime_error(localization::format(localization::entry::updater_err_download_verification, file.name));
 				}
 			}
 
@@ -540,12 +544,12 @@ namespace updater
 								recovery_required = interrupted || static_cast<bool>(journal_error);
 							}
 
-							throw std::runtime_error(std::format("Could not lock the Plutonium update directory (error {})", error));
+							throw std::runtime_error(localization::format(localization::entry::updater_err_lock_dir, error));
 						}
 
 						const auto close_lock = utils::finally([lock] { CloseHandle(lock); });
 						load_revision(base);
-						progress("Checking for an interrupted Plutonium update...", -1.0f);
+						progress(localization::c_str(localization::entry::updater_status_checking_interrupted), -1.0f);
 						recover_install(base, transaction);
 
 						const auto has_client = bootstrapper::has_client(base);
@@ -569,7 +573,7 @@ namespace updater
 						}
 						else if (!has_client)
 						{
-							throw std::runtime_error("Plutonium needs an internet connection to update");
+							throw std::runtime_error(localization::c_str(localization::entry::updater_err_needs_internet));
 						}
 					}
 					catch (...)
@@ -588,7 +592,8 @@ namespace updater
 				}
 				else
 				{
-					overlay::run_task("Preparing Plutonium...", work, { .slot = overlay::task_slot::background });
+					overlay::run_task(localization::c_str(localization::entry::updater_task_preparing), work,
+						{ .slot = overlay::task_slot::background });
 				}
 			}
 			catch (const std::exception& e)
@@ -617,7 +622,7 @@ namespace updater
 
 			try
 			{
-				const auto status = std::string{ "Downloading launcher update" };
+				const auto status = std::string(localization::get(localization::entry::updater_status_downloading_launcher));
 
 				utils::http::download_file(info->url, new_path, [&](const size_t now, const size_t size)
 				{
@@ -632,7 +637,7 @@ namespace updater
 			}
 
 			// safety checks
-			if (!report(progress, "Verifying launcher update", -1.0f)
+			if (!report(progress, std::string(localization::get(localization::entry::updater_status_verifying_launcher)), -1.0f)
 				|| utils::io::file_size(new_path) != info->size
 				|| !verify_file(new_path, info->sha1))
 			{
@@ -641,7 +646,7 @@ namespace updater
 				return;
 			}
 
-			report(progress, "Installing launcher update", -1.0f);
+			report(progress, std::string(localization::get(localization::entry::updater_status_installing_launcher)), -1.0f);
 
 			// a running exe can be renamed but not overwritten
 			utils::io::move_file(path, old_path);
@@ -665,12 +670,12 @@ namespace updater
 
 			if (doc.HasParseError())
 			{
-				throw std::runtime_error("Invalid JSON received from b2.wtf");
+				throw std::runtime_error(localization::c_str(localization::entry::updater_err_invalid_b2_json));
 			}
 
 			if (!doc.IsObject())
 			{
-				throw std::runtime_error("Updater response is not an object");
+				throw std::runtime_error(localization::c_str(localization::entry::updater_err_not_object));
 			}
 
 			auto obj = doc.GetObject();
@@ -715,7 +720,7 @@ namespace updater
 			}
 
 			const auto remote_json = utils::http::http_get(B2_UPDATER_URL,
-				unknown_length(progress, "Checking for launcher updates..."));
+				unknown_length(progress, std::string(localization::get(localization::entry::updater_status_checking_launcher))));
 
 			// no update found
 			if (remote_json.empty())
