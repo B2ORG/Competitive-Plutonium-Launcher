@@ -3,6 +3,7 @@
 #include "tools_list.hpp"
 #include "title_bar.hpp"
 #include "popup.hpp"
+#include "components/localization.hpp"
 #include "components/tools.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -41,7 +42,7 @@ namespace tools_list
 		constexpr auto scrollbar_thumb_color = IM_COL32(255, 255, 255, 70);
 		constexpr auto scrollbar_thumb_hovered_color = IM_COL32(255, 255, 255, 120);
 
-		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label,
+		bool draw_action_button(const char* id, const ImVec2 pos, const std::string_view label,
 			const button_colors& colors, const bool enabled)
 		{
 			ImGui::BeginDisabled(!enabled);
@@ -66,7 +67,7 @@ namespace tools_list
 			return enabled && item.clicked;
 		}
 
-		void draw_status_text(const std::string& text, const float right, const float mid_y, const ImU32 color)
+		void draw_status_text(const std::string_view text, const float right, const float mid_y, const ImU32 color)
 		{
 			const auto size = draw::text_size(fonts::font_type::bold, 15.0f, text);
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
@@ -87,18 +88,22 @@ namespace tools_list
 			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
 			const ImVec2 second_pos{ button_pos.x, button_pos.y + button_step };
 
+			using localization::entry;
+
 			// the description runs under the buttons column only when there is no second button
 			const auto second_button = info.wanted ? !info.installed || has_update || needs_repair : info.installed;
 			const auto description_right = second_button ? button_pos.x - 8.0f : right;
 			draw::text_centered_y(fonts::font_type::bold, 15.0f, pos.x, pos.y + 52.0f, description_color,
-				popup::fit_text(fonts::font_type::bold, 15.0f, tool.description, description_right - pos.x));
+				popup::fit_text(fonts::font_type::bold, 15.0f,
+					std::string{ localization::get(tool.description) }, description_right - pos.x));
 			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE,
 				popup::fit_text(fonts::font_type::bold, 18.0f, tool.name, button_pos.x - 8.0f - pos.x));
 
 			// a running install or removal shows what it is doing instead of buttons
 			if (busy && info.wanted != info.installed)
 			{
-				draw_status_text(info.wanted ? "INSTALLING" : "REMOVING", right, name_y, grey);
+				draw_status_text(localization::get(info.wanted ? entry::tools_list_installing : entry::tools_list_removing),
+					right, name_y, grey);
 				return;
 			}
 
@@ -106,20 +111,22 @@ namespace tools_list
 			{
 				if (loading)
 				{
-					draw_status_text("CHECKING", right, name_y, grey);
+					draw_status_text(localization::get(entry::tools_list_checking), right, name_y, grey);
 				}
 				else if (unavailable)
 				{
-					draw_status_text("UNAVAILABLE", right, name_y, grey);
+					draw_status_text(localization::get(entry::tools_list_unavailable), right, name_y, grey);
 				}
 				// wanted but missing means the last install failed
-				else if (draw_action_button("##install", button_pos, info.wanted ? "RETRY" : "INSTALL",
+				else if (draw_action_button("##install", button_pos,
+					localization::get(info.wanted ? entry::tools_list_retry : entry::tools_list_install),
 					download_colors, enabled))
 				{
 					tools::set_wanted(tool, true);
 				}
 
-				if (info.wanted && draw_action_button("##uninstall", second_pos, "UNINSTALL", uninstall_colors, enabled))
+				if (info.wanted && draw_action_button("##uninstall", second_pos,
+					localization::get(entry::tools_list_uninstall), uninstall_colors, enabled))
 				{
 					tools::set_wanted(tool, false);
 				}
@@ -129,11 +136,13 @@ namespace tools_list
 			if (!info.wanted)
 			{
 				// the last removal failed (files in use): retry it, or keep the tool after all
-				if (draw_action_button("##install", button_pos, "INSTALL", download_colors, enabled))
+				if (draw_action_button("##install", button_pos,
+					localization::get(entry::tools_list_install), download_colors, enabled))
 				{
 					tools::set_wanted(tool, true);
 				}
-				if (draw_action_button("##uninstall", second_pos, "UNINSTALL", uninstall_colors, enabled))
+				if (draw_action_button("##uninstall", second_pos,
+					localization::get(entry::tools_list_uninstall), uninstall_colors, enabled))
 				{
 					tools::set_wanted(tool, false);
 				}
@@ -142,14 +151,15 @@ namespace tools_list
 
 			if (has_update || needs_repair)
 			{
-				if (draw_action_button("##refresh", button_pos, has_update ? "UPDATE" : "REPAIR",
+				if (draw_action_button("##refresh", button_pos,
+					localization::get(has_update ? entry::tools_list_update : entry::tools_list_repair),
 					has_update ? update_colors : repair_colors, enabled))
 				{
 					tools::set_wanted(tool, true);
 				}
 			}
-			if (draw_action_button("##uninstall", has_update || needs_repair ? second_pos : button_pos, "UNINSTALL",
-				uninstall_colors, enabled))
+			if (draw_action_button("##uninstall", has_update || needs_repair ? second_pos : button_pos,
+				localization::get(entry::tools_list_uninstall), uninstall_colors, enabled))
 			{
 				tools::set_wanted(tool, false);
 			}
@@ -247,7 +257,8 @@ namespace tools_list
 		}
 
 		draw::text_centered_y(fonts::font_type::bold, 14.0f,
-			min.x + panel_padding, min.y + header_height * 0.5f, grey, "AVAILABLE TOOLS");
+			min.x + panel_padding, min.y + header_height * 0.5f, grey,
+			localization::get(localization::entry::tools_list_title));
 
 		draw::rect_filled({ min.x + panel_padding, min.y + header_height - 1.0f },
 			{ max.x - panel_padding, min.y + header_height }, separator_color);

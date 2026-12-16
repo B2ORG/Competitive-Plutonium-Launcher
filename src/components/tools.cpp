@@ -25,7 +25,7 @@ namespace tools
 				.name = "WAW Community Patch",
 				.hash = "0xCE09B2AF",
 				.install_path = "storage\\t4\\raw\\scripts\\sp\\waw-community-patch.gsc",
-				.description = "Mandatory for every category",
+				.description = localization::entry::tools_desc_mandatory_every_category,
 				.mandatory = true
 			},
 
@@ -36,7 +36,7 @@ namespace tools
 				.name = "Competitive T5 Plugin",
 				.hash = "0x171C983A",
 				.install_path = "plugins\\ct5.dll",
-				.description = "Quality of life plugin that offers in-game timers & more"
+				.description = localization::entry::tools_desc_qol_plugin
 			},
 
 			// t6 high rounds
@@ -46,7 +46,7 @@ namespace tools
 				.name = "B2OP",
 				.hash = "0x012C7252",
 				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2op-plutonium.gsc",
-				.description = "Mandatory for all High Round related categories",
+				.description = localization::entry::tools_desc_mandatory_high_round,
 				.mandatory = true,
 				.group = "t6_scripts"
 			},
@@ -56,7 +56,7 @@ namespace tools
 				.name = "B2FR (HUD)",
 				.hash = "0x719331B2",
 				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2fr_hud.gsc",
-				.description = "Mandatory for First Rooms",
+				.description = localization::entry::tools_desc_mandatory_first_rooms,
 				.mandatory = true,
 				.group = "t6_scripts"
 			},
@@ -66,7 +66,7 @@ namespace tools
 				.name = "B2FR (No HUD)",
 				.hash = "0x2EDFFA96",
 				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2fr_nohud.gsc",
-				.description = "Mandatory for First Rooms",
+				.description = localization::entry::tools_desc_mandatory_first_rooms,
 				.mandatory = true,
 				.group = "t6_scripts"
 			},
@@ -78,7 +78,7 @@ namespace tools
 				.name = "T6-EE-Timer",
 				.hash = "0x8C524A1B",
 				.install_path = "storage\\t6\\raw\\scripts\\zm\\t6ee.gsc",
-				.description = "Easter Egg Speedrunning timer script",
+				.description = localization::entry::tools_desc_ee_speedrun_timer,
 				.group = "t6_scripts"
 			},
 			{
@@ -87,7 +87,7 @@ namespace tools
 				.name = "T6-EE-Timer Plugin",
 				.hash = "0xF0CF6860",
 				.install_path = "plugins\\T6EE_Plugin.dll",
-				.description = "Optional timer script plugin for LiveSplit integration",
+				.description = localization::entry::tools_desc_livesplit_plugin,
 				.group = "t6_scripts",
 				.compatible_with = { "t6_ee_timer" }
 			},
@@ -99,7 +99,7 @@ namespace tools
 				.name = "B2SONG",
 				.hash = "0xEDA4CEC2",
 				.install_path = "storage\\t6\\raw\\scripts\\zm\\b2song.gsc",
-				.description = "Song Speedrunning timer script",
+				.description = localization::entry::tools_desc_song_speedrun_timer,
 				.group = "t6_scripts"
 			}
 		};
@@ -216,7 +216,7 @@ namespace tools
 
 			if (!utils::io::write_file_atomically(get_manifest_path(t, root), contents))
 			{
-				throw std::runtime_error("Could not write tool manifest");
+				throw std::runtime_error(localization::c_str(localization::entry::tools_err_write_manifest));
 			}
 		}
 
@@ -227,7 +227,7 @@ namespace tools
 			std::string contents;
 			if (!utils::io::read_file(manifest, &contents) && std::filesystem::exists(manifest))
 			{
-				throw std::runtime_error("Could not read the tool archive manifest");
+				throw std::runtime_error(localization::c_str(localization::entry::tools_err_read_archive_manifest));
 			}
 
 			std::istringstream stream(contents);
@@ -276,7 +276,7 @@ namespace tools
 			const auto attributes = GetFileAttributesW(path.c_str());
 			if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY))
 			{
-				throw std::runtime_error("A directory occupies the tool file path");
+				throw std::runtime_error(localization::c_str(localization::entry::tools_err_dir_occupies_path));
 			}
 			std::filesystem::remove(path);
 		}
@@ -403,9 +403,9 @@ namespace tools
 		{
 			// a Steam shortcut start or another launcher window can be applying its profile's tools
 			return std::make_unique<utils::io::file_lock>(profiles::data_directory() / "tool-files.lock",
-				"the tool files", [&]
+				localization::get(localization::entry::tools_lock_name), [&]
 			{
-				return progress("Waiting for another launcher to finish applying tools...", -1.0f);
+				return progress(localization::c_str(localization::entry::tools_status_waiting_other_launcher), -1.0f);
 			});
 		}
 
@@ -518,13 +518,14 @@ namespace tools
 			if (std::filesystem::exists(kept, ec))
 			{
 				// never replace an edited copy kept earlier, the tool stays installed instead
-				throw std::runtime_error(std::format("another edited copy is already kept in {}",
+				throw std::runtime_error(localization::format(localization::entry::tools_err_edited_copy_kept,
 					utils::io::path_to_utf8(kept.parent_path())));
 			}
 			std::filesystem::create_directories(kept.parent_path());
 			if (!MoveFileExW(file.c_str(), kept.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
 			{
-				throw std::system_error(GetLastError(), std::system_category(), "Could not keep the tool file");
+				throw std::system_error(GetLastError(), std::system_category(),
+					localization::c_str(localization::entry::tools_err_keep_file));
 			}
 		}
 
@@ -540,7 +541,8 @@ namespace tools
 			std::filesystem::create_directories(destination.parent_path());
 			if (!MoveFileExW(kept.c_str(), destination.c_str(), MOVEFILE_COPY_ALLOWED | MOVEFILE_WRITE_THROUGH))
 			{
-				throw std::system_error(GetLastError(), std::system_category(), "Could not restore the kept tool file");
+				throw std::system_error(GetLastError(), std::system_category(),
+					localization::c_str(localization::entry::tools_err_restore_file));
 			}
 			return true;
 		}
@@ -587,7 +589,7 @@ namespace tools
 						return;
 					}
 
-					const auto status = std::format("Downloading {}...", t.name);
+					const auto status = localization::format(localization::entry::tools_status_downloading, t.name);
 					utils::http::download_file(remote->download_url, temp,
 						[&](size_t now, size_t total)
 					{
@@ -599,7 +601,7 @@ namespace tools
 					}
 					if (!utils::b2::verify_file(temp, remote->checksum))
 					{
-						throw std::runtime_error("Downloaded file failed hash verification");
+						throw std::runtime_error(localization::c_str(localization::entry::tools_err_hash_verification));
 					}
 
 					remember_download(t, remote->checksum, temp);
@@ -624,7 +626,7 @@ namespace tools
 			const auto cached = allow_offline ? offline_file(t) : std::filesystem::path{};
 			if (cached.empty())
 			{
-				throw std::runtime_error("No download or verified cached copy is available");
+				throw std::runtime_error(localization::c_str(localization::entry::tools_err_no_download_or_cache));
 			}
 			std::filesystem::copy_file(cached, temp);
 		}
@@ -633,7 +635,8 @@ namespace tools
 		{
 			if (!MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
 			{
-				throw std::system_error(GetLastError(), std::system_category(), "Could not replace the tool file");
+				throw std::system_error(GetLastError(), std::system_category(),
+					localization::c_str(localization::entry::tools_err_replace_file));
 			}
 		}
 
@@ -645,7 +648,7 @@ namespace tools
 			wchar_t suffix[39];
 			if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, suffix, ARRAYSIZE(suffix)))
 			{
-				throw std::runtime_error("Could not allocate a tool staging path");
+				throw std::runtime_error(localization::c_str(localization::entry::tools_err_allocate_staging));
 			}
 			auto temp = destination;
 			temp += suffix;
@@ -674,7 +677,7 @@ namespace tools
 					std::filesystem::remove_all(staging, ec);
 				});
 
-				const auto status = std::format("Extracting {}...", t.name);
+				const auto status = localization::format(localization::entry::tools_status_extracting, t.name);
 				const auto extracted = utils::zip::extract(temp, staging, [&](size_t now, size_t total)
 				{
 					return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
@@ -685,7 +688,7 @@ namespace tools
 				}
 				if (extracted.empty() || !std::ranges::all_of(extracted, is_safe_relative))
 				{
-					throw std::runtime_error("The tool archive has no usable file list");
+					throw std::runtime_error(localization::c_str(localization::entry::tools_err_archive_no_files));
 				}
 
 				const std::lock_guard files_lock(get_files_mutex());
@@ -707,7 +710,7 @@ namespace tools
 					{
 						if (std::filesystem::exists(target / rel))
 						{
-							throw std::runtime_error("An existing file occupies the tool archive path");
+							throw std::runtime_error(localization::c_str(localization::entry::tools_err_file_occupies_archive));
 						}
 						owned.push_back(rel);
 					}
@@ -805,10 +808,10 @@ namespace tools
 		if (blocking)
 		{
 			const bool started = overlay::run_task(
-				"CHECKING FOR UPDATES",
+				localization::c_str(localization::entry::tools_task_checking_updates),
 				[this, hashes](const overlay::progress& progress)
 			{
-				progress("Getting tool metadata...", -1.0f);
+				progress(localization::c_str(localization::entry::tools_status_getting_metadata), -1.0f);
 				this->fetch(hashes);
 			});
 
@@ -987,10 +990,10 @@ namespace tools
 				}
 				if (!settings.wanted_tools)
 				{
-					throw std::runtime_error("The profile's installed tools could not be saved");
+					throw std::runtime_error(localization::c_str(localization::entry::tools_err_save_profile_tools));
 				}
 
-				progress("Checking profile tools...", -1.0f);
+				progress(localization::c_str(localization::entry::tools_status_checking_profile_tools), -1.0f);
 				const auto lock = lock_tool_changes(progress);
 				const auto root = utils::plutonium::get_install_path(settings);
 				const auto desired = desired_tools(*settings.wanted_tools);
@@ -1016,7 +1019,7 @@ namespace tools
 					}
 					if (!unchecked.empty())
 					{
-						progress("Getting tool metadata...", -1.0f);
+						progress(localization::c_str(localization::entry::tools_status_getting_metadata), -1.0f);
 						try
 						{
 							get_remote_storage().check(make_request(unchecked));
@@ -1065,7 +1068,7 @@ namespace tools
 					catch (const std::exception& e)
 					{
 						failed_removals.push_back(&t);
-						warn(std::format("Could not remove {}", t.name), e.what());
+						warn(localization::format(localization::entry::tools_err_could_not_remove, t.name), e.what());
 					}
 				}
 
@@ -1079,7 +1082,7 @@ namespace tools
 				});
 				if (online && (missing || check_updates || refresh) && !progress.cancelled())
 				{
-					progress("Getting tool metadata...", -1.0f);
+					progress(localization::c_str(localization::entry::tools_status_getting_metadata), -1.0f);
 					std::vector<local_tool> locals;
 					std::vector<std::string> hashes;
 					gather_locals(root, update_game, locals, hashes);
@@ -1101,7 +1104,8 @@ namespace tools
 					}
 					if (std::ranges::any_of(failed_removals, [&](const auto* other) { return conflicts(*t, *other); }))
 					{
-						warn(std::format("Could not apply {}", t->name), "a conflicting tool could not be removed");
+						warn(localization::format(localization::entry::tools_err_could_not_apply, t->name),
+							std::string(localization::get(localization::entry::tools_err_conflicting_tool)));
 						continue;
 					}
 
@@ -1116,7 +1120,7 @@ namespace tools
 						catch (const std::exception& e)
 						{
 							// a download would replace the player's kept file, so leave the tool missing
-							warn(std::format("Could not restore {}", t->name), e.what());
+							warn(localization::format(localization::entry::tools_err_could_not_restore, t->name), e.what());
 							continue;
 						}
 					}
@@ -1138,13 +1142,15 @@ namespace tools
 					}
 					catch (const std::exception& e)
 					{
-						warn(std::format("Could not {} {}", installed ? "update" : "install", t->name), e.what());
+						warn(localization::format(installed
+							? localization::entry::tools_err_could_not_update
+							: localization::entry::tools_err_could_not_install, t->name), e.what());
 					}
 				}
 			}
 			catch (const std::exception& e)
 			{
-				warn("Could not apply profile tools", e.what());
+				warn(std::string(localization::get(localization::entry::tools_err_could_not_apply_profile)), e.what());
 			}
 			return warnings;
 		}
@@ -1182,7 +1188,8 @@ namespace tools
 			return;
 		}
 		const auto online = launcher::get()->online_;
-		overlay::run_task("APPLYING PROFILE TOOLS", [settings = config::info, online](const overlay::progress& progress)
+		overlay::run_task(localization::c_str(localization::entry::tools_task_applying),
+			[settings = config::info, online](const overlay::progress& progress)
 		{
 			reconcile_tools(settings, online, progress, {});
 		});
@@ -1324,13 +1331,13 @@ namespace tools
 			selection = previous;
 		}
 		const auto online = launcher::get()->online_;
-		overlay::run_task("APPLYING PROFILE TOOLS",
+		overlay::run_task(localization::c_str(localization::entry::tools_task_applying),
 			[saved, error = config::save_error(), settings = config::info, online, refresh](
 				const overlay::progress& progress)
 		{
 			if (!saved)
 			{
-				progress(std::format("Could not save the profile's tools: {}", error), -1.0f);
+				progress(localization::format(localization::entry::tools_err_save_profile_tools_detail, error), -1.0f);
 				progress.wait(5.0f);
 				return;
 			}
