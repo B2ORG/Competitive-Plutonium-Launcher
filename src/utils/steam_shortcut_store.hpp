@@ -1,11 +1,16 @@
 #pragma once
 
+#include <components/localization.hpp>
+
 namespace utils::steam
 {
 	class client_running : public std::runtime_error
 	{
 	public:
-		client_running() : std::runtime_error("Exit Steam to apply the shortcut changes.") {}
+		client_running()
+			: std::runtime_error(localization::c_str(localization::entry::steam_err_client_running))
+		{
+		}
 	};
 
 	bool under_wine();

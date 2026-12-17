@@ -125,6 +125,245 @@ newaction {
     end
 }
 
+-- Escape a UTF-8 string as a C++ narrow string literal using \xHH for non-ASCII bytes
+-- so builds under characterset "ASCII" (without /utf-8) produce identical UTF-8 bytes.
+local function cstrquote_utf8(value)
+    if value == nil then
+        return "\"\""
+    end
+    local out = { "\"" }
+    local len = #value
+    for i = 1, len do
+        local b = value:byte(i)
+        if b == 92 then
+            out[#out + 1] = "\\\\"
+        elseif b == 34 then
+            out[#out + 1] = "\\\""
+        elseif b == 10 then
+            out[#out + 1] = "\\n"
+        elseif b == 13 then
+            out[#out + 1] = "\\r"
+        elseif b == 9 then
+            out[#out + 1] = "\\t"
+        elseif b == 7 then
+            out[#out + 1] = "\\a"
+        elseif b == 8 then
+            out[#out + 1] = "\\b"
+        elseif b >= 32 and b <= 126 then
+            out[#out + 1] = string.char(b)
+        else
+            out[#out + 1] = string.format("\\x%02X", b)
+            if i < len then
+                local next_b = value:byte(i + 1)
+                local is_hex = (next_b >= 48 and next_b <= 57)
+                    or (next_b >= 65 and next_b <= 70)
+                    or (next_b >= 97 and next_b <= 102)
+                if is_hex then
+                    out[#out + 1] = "\"\""
+                end
+            end
+        end
+    end
+    out[#out + 1] = "\""
+    return table.concat(out)
+end
+
+local function load_localization_json(file_path)
+    local file = assert(io.open(file_path, "rb"), "Could not open " .. file_path)
+    local content = assert(file:read("*a"))
+    file:close()
+
+    if content:sub(1, 3) == "\239\187\191" then
+        content = content:sub(4)
+    end
+
+    assert(json and json.decode, "Premake5 built-in json.decode is required for localization generation")
+    local ok, data, decode_err = pcall(json.decode, content)
+    assert(ok and data ~= nil, "Invalid JSON in " .. file_path .. ": " .. tostring(decode_err or data))
+    assert(type(data) == "table", "Localization JSON root must be an object in " .. file_path)
+
+    for k, v in pairs(data) do
+        assert(type(k) == "string", "Localization JSON keys must be strings in " .. file_path)
+        assert(type(v) == "string", "Localization JSON value for key '" .. k .. "' must be a string in " .. file_path)
+    end
+
+    assert(data["lang.name"] ~= nil and data["lang.name"] ~= "", "Missing or empty 'lang.name' in " .. file_path)
+    return data
+end
+
+newaction {
+    trigger = "generate-localization",
+    description = "Generates compiled rodata localization tables from localization/*.json.",
+    onWorkspace = function(wks)
+        local l10n_dir = path.join(_MAIN_SCRIPT_DIR, "localization")
+        local matched = os.matchfiles(path.join(l10n_dir, "*.json"))
+        assert(#matched >= 1, "No localization/*.json files found in " .. l10n_dir)
+
+        local tail_languages = {
+            sga = true,
+        }
+
+        local en_file = nil
+        local other_files = {}
+        local tail_files = {}
+        for _, file_path in ipairs(matched) do
+            local stem = path.getbasename(file_path):lower()
+            if stem == "en" then
+                assert(en_file == nil, "Duplicate en.json in " .. l10n_dir)
+                en_file = file_path
+            elseif tail_languages[stem] then
+                tail_files[#tail_files + 1] = file_path
+            else
+                other_files[#other_files + 1] = file_path
+            end
+        end
+        assert(en_file ~= nil, "Missing required reference localization file: localization/en.json")
+
+        local sort_by_stem = function(a, b)
+            return path.getbasename(a):lower() < path.getbasename(b):lower()
+        end
+        table.sort(other_files, sort_by_stem)
+        table.sort(tail_files, sort_by_stem)
+
+        local ordered_files = { en_file }
+        for _, file_path in ipairs(other_files) do
+            ordered_files[#ordered_files + 1] = file_path
+        end
+        for _, file_path in ipairs(tail_files) do
+            ordered_files[#ordered_files + 1] = file_path
+        end
+
+        local languages = {}
+        local seen_codes = {}
+        local seen_enums = {}
+        for _, file_path in ipairs(ordered_files) do
+            local code = path.getbasename(file_path):lower()
+            assert(code:match("^[a-z][a-z0-9_-]*$"), "Invalid language filename: " .. file_path)
+            local enum_name = code:gsub("-", "_")
+            assert(enum_name:match("^[a-z][a-z0-9_]*$") and enum_name ~= "count", "Invalid language enum name '" .. enum_name .. "' from " .. file_path)
+            assert(not seen_codes[code], "Duplicate language code: " .. code)
+            assert(not seen_enums[enum_name], "Duplicate language enum name '" .. enum_name .. "' from " .. file_path)
+            seen_codes[code] = true
+            seen_enums[enum_name] = true
+
+            local data = load_localization_json(file_path)
+            languages[#languages + 1] = {
+                code = code,
+                enum_name = enum_name,
+                file_path = file_path,
+                data = data,
+            }
+        end
+
+        local en_data = languages[1].data
+        local en_keys = {}
+        for json_key, _ in pairs(en_data) do
+            en_keys[#en_keys + 1] = json_key
+        end
+        table.sort(en_keys, function(a, b)
+            if a == "lang.name" then return true end
+            if b == "lang.name" then return false end
+            return a < b
+        end)
+
+        local entries = {}
+        local seen_enum_keys = {}
+        for _, json_key in ipairs(en_keys) do
+            assert(not json_key:match("^%.") and not json_key:match("%.$") and not json_key:find("..", 1, true),
+                "Invalid dotted localization key in en.json: " .. json_key)
+            local enum_key = json_key:gsub("%.", "_")
+            assert(enum_key:match("^[a-z][a-z0-9_]*$") and enum_key ~= "count",
+                "Invalid localization entry key '" .. json_key .. "' -> '" .. enum_key .. "'")
+            assert(not seen_enum_keys[enum_key],
+                "Colliding localization entry enum name '" .. enum_key .. "' (from '" .. json_key .. "' and '" .. tostring(seen_enum_keys[enum_key]) .. "')")
+            seen_enum_keys[enum_key] = json_key
+
+            local en_text = en_data[json_key]
+            assert(en_text ~= "", "Empty English string for key: " .. json_key)
+
+            local values = {}
+            for lang_idx, lang in ipairs(languages) do
+                local cell = lang.data[json_key]
+                if cell == nil or cell == "" then
+                    cell = en_text
+                end
+                values[lang_idx] = cell
+            end
+
+            entries[#entries + 1] = { key = enum_key, values = values }
+        end
+
+        local out = {}
+        out[#out + 1] = "//"
+        out[#out + 1] = "// Automatically generated by premake5 from localization/*.json, do not touch!"
+        out[#out + 1] = "//"
+        out[#out + 1] = ""
+        out[#out + 1] = "#pragma once"
+        out[#out + 1] = ""
+        out[#out + 1] = "#include <array>"
+        out[#out + 1] = "#include <cstddef>"
+        out[#out + 1] = "#include <string_view>"
+        out[#out + 1] = ""
+        out[#out + 1] = "namespace localization"
+        out[#out + 1] = "{"
+        out[#out + 1] = "\tenum class language : size_t"
+        out[#out + 1] = "\t{"
+        for _, lang in ipairs(languages) do
+            out[#out + 1] = "\t\t" .. lang.enum_name .. ","
+        end
+        out[#out + 1] = "\t\tcount"
+        out[#out + 1] = "\t};"
+        out[#out + 1] = ""
+        out[#out + 1] = "\tenum class entry : size_t"
+        out[#out + 1] = "\t{"
+        for _, item in ipairs(entries) do
+            out[#out + 1] = "\t\t" .. item.key .. ","
+        end
+        out[#out + 1] = "\t\tcount"
+        out[#out + 1] = "\t};"
+        out[#out + 1] = ""
+        out[#out + 1] = "\tinline constexpr std::array<std::string_view, static_cast<size_t>(language::count)> language_codes ="
+        out[#out + 1] = "\t{"
+        for _, lang in ipairs(languages) do
+            out[#out + 1] = "\t\t" .. cstrquote_utf8(lang.code) .. ","
+        end
+        out[#out + 1] = "\t};"
+        out[#out + 1] = ""
+        out[#out + 1] = "\tinline constexpr std::array<std::array<std::string_view, static_cast<size_t>(entry::count)>, static_cast<size_t>(language::count)> table ="
+        out[#out + 1] = "\t{"
+        for lang_idx, _ in ipairs(languages) do
+            out[#out + 1] = "\t\tstd::array<std::string_view, static_cast<size_t>(entry::count)>"
+            out[#out + 1] = "\t\t{"
+            for _, item in ipairs(entries) do
+                out[#out + 1] = "\t\t\t" .. cstrquote_utf8(item.values[lang_idx]) .. ","
+            end
+            out[#out + 1] = "\t\t},"
+        end
+        out[#out + 1] = "\t};"
+        out[#out + 1] = "}"
+        out[#out + 1] = ""
+
+        local generated = table.concat(out, "\n")
+        local out_dir = path.join(wks.location, "src")
+        os.mkdir(out_dir)
+        local out_path = path.join(out_dir, "localization_data.hpp")
+
+        local existing = nil
+        local old_file = io.open(out_path, "rb")
+        if old_file ~= nil then
+            existing = old_file:read("*a")
+            old_file:close()
+        end
+
+        if existing ~= generated then
+            local header_file = assert(io.open(out_path, "wb"))
+            header_file:write(generated)
+            header_file:close()
+            print(string.format("Generated %s (%d languages, %d entries)", out_path, #languages, #entries))
+        end
+    end
+}
+
 dependencies.load()
 
 workspace "competitive-pluto-launcher"
@@ -166,7 +405,7 @@ project "competitive-pluto-launcher"
     includedirs { "./src", "%{prj.location}/src" }
     resincludedirs { "$(ProjectDir)src" }
 
-    prebuildcommands { "pushd %{_MAIN_SCRIPT_DIR}", "premake5 generate-buildinfo", "popd" }
+    prebuildcommands { "pushd %{_MAIN_SCRIPT_DIR}", "premake5 generate-buildinfo", "premake5 generate-localization", "popd" }
 
     dependencies.imports()
 

@@ -6,8 +6,10 @@
 #include "popup.hpp"
 #include "profiles.hpp"
 #include "settings.hpp"
+#include "text_fit.hpp"
 #include "resource.hpp"
 
+#include "components/localization.hpp"
 #include "components/window.hpp"
 #include "components/profiles.hpp"
 
@@ -70,7 +72,7 @@ namespace title_bar
 			}
 
 			// indicator so casuals do not get confused
-			constexpr auto label = "COMPETITIVE (" GIT_REVISION_STR ")";
+			const auto label = localization::format(localization::entry::title_bar_competitive, GIT_REVISION_STR);
 			draw::text_centered_y(fonts::font_type::bold, 16.0f,
 				x, mid_y, icon_color, label);
 			return x + draw::text_size(fonts::font_type::bold, 16.0f, label).x;
@@ -88,11 +90,19 @@ namespace title_bar
 
 			constexpr auto size = 14.0f;
 			constexpr auto max_width = 180.0f;
-			const auto shown = popup::fit_text(fonts::font_type::bold, size, name,
-				std::min(max_width, buttons_x - min_x - 8.0f));
-			const auto width = draw::text_size(fonts::font_type::bold, size, shown).x;
-			const auto x = std::floor(buttons_x - 4.0f - width);
-			draw::text_centered_y(fonts::font_type::bold, size, x, center_y, color, shown);
+			const auto avail = std::max(0.0f, std::min(max_width, buttons_x - min_x - 8.0f));
+			if (avail <= 0.0f)
+			{
+				return buttons_x;
+			}
+
+			const auto fitted = text_fit::draw_line_right_centered_y(
+				fonts::font_type::bold, size, buttons_x - 4.0f, center_y, avail, color, name, 11.5f);
+			const auto x = std::floor(buttons_x - 4.0f - fitted.size.x);
+			text_fit::tooltip_if_truncated(fitted.truncated,
+				{ x, center_y - fitted.font_size * 0.5f },
+				{ x + fitted.size.x, center_y + fitted.font_size * 0.5f },
+				name, max_width);
 			return x - 12.0f;
 		}
 
@@ -110,7 +120,7 @@ namespace title_bar
 			{
 				profiles_ui::open();
 			}
-			ImGui::SetItemTooltip("Profiles");
+			ImGui::SetItemTooltip("%s", localization::c_str(localization::entry::title_bar_profiles_tooltip));
 			draw::rect({ c.x - 9.0f, c.y - 5.0f }, { c.x + 5.0f, c.y + 8.0f }, color, 1.0f, 2.0f);
 			draw::line({ c.x - 5.0f, c.y - 8.0f }, { c.x + 8.0f, c.y - 8.0f }, color);
 			draw::line({ c.x + 8.0f, c.y - 8.0f }, { c.x + 8.0f, c.y + 4.0f }, color);

@@ -7,6 +7,7 @@ namespace settings
 	public:
 		virtual ~setting() = default;
 		virtual void draw([[maybe_unused]] const ImVec2 pos) {}
+		virtual float control_area_width() const;
 
 	protected:
 		setting(const std::string name, const std::string description)
@@ -28,6 +29,7 @@ namespace settings
 		}
 
 		void draw(const ImVec2 pos) override;
+		float control_area_width() const override;
 
 	public:
 		bool* var_;
@@ -38,7 +40,7 @@ namespace settings
 	public:
 		// reset, when given, shows a RESET button next to BROWSE while the value is set.
 		directory_setting(const std::string name, const std::string description, std::string* var,
-			std::function<void()> browse = {}, std::string empty_label = "Not set", std::function<void()> reset = {})
+			std::function<void()> browse = {}, std::string empty_label = {}, std::function<void()> reset = {})
 			: setting(name, description), var_(var), browse_(std::move(browse)), empty_label_(std::move(empty_label)),
 			reset_(std::move(reset))
 		{
@@ -79,6 +81,7 @@ namespace settings
 		}
 
 		void draw(ImVec2 pos) override;
+		float control_area_width() const override;
 
 	private:
 		std::string text_;
@@ -95,8 +98,8 @@ namespace settings
 
 		// var == nullptr draws the control disabled.
 		choice_setting(const std::string name, const std::string description,
-			std::vector<option> options, std::string* var)
-			: setting(name, description), options_(std::move(options)), var_(var)
+			std::vector<option> options, std::string* var, std::function<void()> on_change = {})
+			: setting(name, description), options_(std::move(options)), var_(var), on_change_(std::move(on_change))
 		{
 		}
 
@@ -105,6 +108,7 @@ namespace settings
 	private:
 		std::vector<option> options_;
 		std::string* var_;
+		std::function<void()> on_change_;
 	};
 
 	struct settings_page

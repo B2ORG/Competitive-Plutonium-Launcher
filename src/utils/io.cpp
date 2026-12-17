@@ -4,6 +4,8 @@
 #include "finally.hpp"
 #include "string.hpp"
 
+#include <components/localization.hpp>
+
 namespace utils::io
 {
 	bool remove_file(const std::filesystem::path& file)
@@ -230,7 +232,7 @@ namespace utils::io
 			FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
 		if (handle_ == INVALID_HANDLE_VALUE)
 		{
-			throw std::runtime_error(std::format("Could not open the lock for {}.", what));
+			throw std::runtime_error(localization::format(localization::entry::io_err_open_lock, what));
 		}
 
 		// without a callback, LockFileEx itself waits
@@ -246,7 +248,7 @@ namespace utils::io
 				{
 					throw cancelled();
 				}
-				throw std::runtime_error(std::format("Could not lock {}.", what));
+				throw std::runtime_error(localization::format(localization::entry::io_err_lock, what));
 			}
 			Sleep(250);
 		}

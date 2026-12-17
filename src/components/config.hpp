@@ -34,10 +34,11 @@ namespace config
 		bool show_debug_console = false;
 		std::string plutonium_install_path;
 		std::optional<tool_selections> wanted_tools;
+		std::string language = "en";
 
 		JS_OBJ(username, last_game, games, show_startup_cinematic,
 			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console,
-			plutonium_install_path, wanted_tools);
+			plutonium_install_path, wanted_tools, language);
 	};
 
 	extern user_config info;

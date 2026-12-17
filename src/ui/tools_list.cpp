@@ -1,8 +1,10 @@
 #include <std_include.hpp>
 
 #include "tools_list.hpp"
+#include "text_fit.hpp"
 #include "title_bar.hpp"
 #include "popup.hpp"
+#include "components/localization.hpp"
 #include "components/tools.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -15,8 +17,9 @@ namespace tools_list
 		constexpr auto panel_rounding = 8.0f;
 		constexpr auto header_height = 44.0f;
 
-		constexpr auto row_height = 78.0f;
-		constexpr auto row_width = panel_width - panel_padding * 2.0f;
+		constexpr auto min_row_height = 78.0f;
+		constexpr auto desc_top_offset = 42.0f;
+		constexpr auto desc_bottom_padding = 14.0f;
 
 		constexpr auto button_width = 110.0f;
 		constexpr auto button_height = 30.0f;
@@ -41,7 +44,7 @@ namespace tools_list
 		constexpr auto scrollbar_thumb_color = IM_COL32(255, 255, 255, 70);
 		constexpr auto scrollbar_thumb_hovered_color = IM_COL32(255, 255, 255, 120);
 
-		bool draw_action_button(const char* id, const ImVec2 pos, const std::string& label,
+		bool draw_action_button(const char* id, const ImVec2 pos, const std::string_view label,
 			const button_colors& colors, const bool enabled)
 		{
 			ImGui::BeginDisabled(!enabled);
@@ -58,21 +61,58 @@ namespace tools_list
 			}
 			draw::rect_filled(item.min, item.max, color, 5.0f);
 
-			const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
-			draw::text_centered_y(fonts::font_type::bold, 15.0f,
-				std::floor((item.min.x + item.max.x - text.x) * 0.5f),
-				(item.min.y + item.max.y) * 0.5f, enabled ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110), label);
+			text_fit::draw_line_centered(fonts::font_type::bold, 15.0f,
+				item.min.x + 6.0f, (item.min.y + item.max.y) * 0.5f, button_width - 12.0f,
+				enabled ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 110), label);
 
 			return enabled && item.clicked;
 		}
 
-		void draw_status_text(const std::string& text, const float right, const float mid_y, const ImU32 color)
+		void draw_status_text(const std::string_view text, const float right, const float mid_y, const ImU32 color)
 		{
-			const auto size = draw::text_size(fonts::font_type::bold, 15.0f, text);
-			draw::text_centered_y(fonts::font_type::bold, 15.0f, right - size.x, mid_y, color, text);
+			text_fit::draw_line_right_centered_y(fonts::font_type::bold, 15.0f, right, mid_y,
+				button_width, color, text);
 		}
 
-		void draw_row(const tools::tool_info& info, const ImVec2 pos, const float width, const bool busy)
+		struct row_layout
+		{
+			text_fit::fitted_line name;
+			text_fit::wrapped_text description;
+			float height = min_row_height;
+		};
+
+		bool has_second_button(const tools::tool_info& info, const bool busy)
+		{
+			if (busy && info.wanted != info.installed)
+			{
+				return false;
+			}
+
+			const auto has_update = info.status == tools::state::update_available;
+			const auto needs_repair = info.status == tools::state::repair_available;
+			return info.wanted ? !info.installed || has_update || needs_repair : info.installed;
+		}
+
+		row_layout measure_row(const tools::tool_info& info, const float width, const bool busy)
+		{
+			const auto& tool = *info.def;
+			const auto right_offset = width - 5.0f;
+			const auto button_left_offset = right_offset - button_width;
+			const auto name_max_width = std::max(1.0f, button_left_offset - 8.0f);
+			const auto desc_max_width = std::max(1.0f,
+				has_second_button(info, busy) ? button_left_offset - 8.0f : right_offset);
+
+			row_layout layout{};
+			layout.name = text_fit::fit_line(fonts::font_type::bold, 18.0f, tool.name, name_max_width, 13.0f);
+			layout.description = text_fit::measure_wrapped(fonts::font_type::bold, 15.0f,
+				localization::get(tool.description), desc_max_width, 3, 12.0f);
+			layout.height = std::max(min_row_height,
+				std::ceil(desc_top_offset + layout.description.height + desc_bottom_padding));
+			return layout;
+		}
+
+		void draw_row(const tools::tool_info& info, const row_layout& layout, const ImVec2 pos,
+			const float width, const bool busy)
 		{
 			const auto& tool = *info.def;
 			const auto right = pos.x + width - 5.0f;
@@ -87,18 +127,26 @@ namespace tools_list
 			const ImVec2 button_pos{ right - button_width, name_y - button_height * 0.5f };
 			const ImVec2 second_pos{ button_pos.x, button_pos.y + button_step };
 
-			// the description runs under the buttons column only when there is no second button
-			const auto second_button = info.wanted ? !info.installed || has_update || needs_repair : info.installed;
-			const auto description_right = second_button ? button_pos.x - 8.0f : right;
-			draw::text_centered_y(fonts::font_type::bold, 15.0f, pos.x, pos.y + 52.0f, description_color,
-				popup::fit_text(fonts::font_type::bold, 15.0f, tool.description, description_right - pos.x));
-			draw::text_centered_y(fonts::font_type::bold, 18.0f, pos.x, name_y, IM_COL32_WHITE,
-				popup::fit_text(fonts::font_type::bold, 18.0f, tool.name, button_pos.x - 8.0f - pos.x));
+			using localization::entry;
+
+			const ImVec2 desc_pos{ pos.x, pos.y + desc_top_offset };
+			text_fit::draw_wrapped(fonts::font_type::bold, layout.description, desc_pos, description_color);
+			text_fit::tooltip_if_truncated(layout.description.truncated, desc_pos,
+				{ desc_pos.x + layout.description.width, desc_pos.y + layout.description.height },
+				localization::get(tool.description));
+
+			draw::text_centered_y(fonts::font_type::bold, layout.name.font_size, pos.x, name_y,
+				IM_COL32_WHITE, layout.name.text);
+			text_fit::tooltip_if_truncated(layout.name.truncated,
+				{ pos.x, name_y - layout.name.font_size * 0.5f },
+				{ pos.x + layout.name.size.x, name_y + layout.name.font_size * 0.5f },
+				tool.name);
 
 			// a running install or removal shows what it is doing instead of buttons
 			if (busy && info.wanted != info.installed)
 			{
-				draw_status_text(info.wanted ? "INSTALLING" : "REMOVING", right, name_y, grey);
+				draw_status_text(localization::get(info.wanted ? entry::tools_list_installing : entry::tools_list_removing),
+					right, name_y, grey);
 				return;
 			}
 
@@ -106,20 +154,22 @@ namespace tools_list
 			{
 				if (loading)
 				{
-					draw_status_text("CHECKING", right, name_y, grey);
+					draw_status_text(localization::get(entry::tools_list_checking), right, name_y, grey);
 				}
 				else if (unavailable)
 				{
-					draw_status_text("UNAVAILABLE", right, name_y, grey);
+					draw_status_text(localization::get(entry::tools_list_unavailable), right, name_y, grey);
 				}
 				// wanted but missing means the last install failed
-				else if (draw_action_button("##install", button_pos, info.wanted ? "RETRY" : "INSTALL",
+				else if (draw_action_button("##install", button_pos,
+					localization::get(info.wanted ? entry::tools_list_retry : entry::tools_list_install),
 					download_colors, enabled))
 				{
 					tools::set_wanted(tool, true);
 				}
 
-				if (info.wanted && draw_action_button("##uninstall", second_pos, "UNINSTALL", uninstall_colors, enabled))
+				if (info.wanted && draw_action_button("##uninstall", second_pos,
+					localization::get(entry::tools_list_uninstall), uninstall_colors, enabled))
 				{
 					tools::set_wanted(tool, false);
 				}
@@ -129,11 +179,13 @@ namespace tools_list
 			if (!info.wanted)
 			{
 				// the last removal failed (files in use): retry it, or keep the tool after all
-				if (draw_action_button("##install", button_pos, "INSTALL", download_colors, enabled))
+				if (draw_action_button("##install", button_pos,
+					localization::get(entry::tools_list_install), download_colors, enabled))
 				{
 					tools::set_wanted(tool, true);
 				}
-				if (draw_action_button("##uninstall", second_pos, "UNINSTALL", uninstall_colors, enabled))
+				if (draw_action_button("##uninstall", second_pos,
+					localization::get(entry::tools_list_uninstall), uninstall_colors, enabled))
 				{
 					tools::set_wanted(tool, false);
 				}
@@ -142,14 +194,15 @@ namespace tools_list
 
 			if (has_update || needs_repair)
 			{
-				if (draw_action_button("##refresh", button_pos, has_update ? "UPDATE" : "REPAIR",
+				if (draw_action_button("##refresh", button_pos,
+					localization::get(has_update ? entry::tools_list_update : entry::tools_list_repair),
 					has_update ? update_colors : repair_colors, enabled))
 				{
 					tools::set_wanted(tool, true);
 				}
 			}
-			if (draw_action_button("##uninstall", has_update || needs_repair ? second_pos : button_pos, "UNINSTALL",
-				uninstall_colors, enabled))
+			if (draw_action_button("##uninstall", has_update || needs_repair ? second_pos : button_pos,
+				localization::get(entry::tools_list_uninstall), uninstall_colors, enabled))
 			{
 				tools::set_wanted(tool, false);
 			}
@@ -179,16 +232,34 @@ namespace tools_list
 			scroll = 0.0f;
 		}
 
-		const auto rows_height = row_height * static_cast<float>(tools.size());
-
-		const auto max_view_height = std::max(row_height,
+		const auto busy = overlay::busy() || overlay::busy(overlay::task_slot::background);
+		const auto max_view_height = std::max(min_row_height,
 			height - header_height - panel_padding * 0.5f);
+
+		const auto measure_all = [&](const float width)
+		{
+			std::vector<row_layout> measured;
+			measured.reserve(tools.size());
+			auto total = 0.0f;
+			for (const auto& info : tools)
+			{
+				measured.push_back(measure_row(info, width, busy));
+				total += measured.back().height;
+			}
+			return std::pair{ std::move(measured), total };
+		};
+
+		auto content_width = panel_width - panel_padding * 2.0f;
+		auto [layouts, rows_height] = measure_all(content_width);
+		const auto scrollable = rows_height > max_view_height;
+		if (scrollable)
+		{
+			content_width -= scrollbar_width + scrollbar_gap;
+			std::tie(layouts, rows_height) = measure_all(content_width);
+		}
+
 		const auto view_height = std::min(rows_height, max_view_height);
 		const auto max_scroll = std::max(0.0f, rows_height - view_height);
-		const auto scrollable = max_scroll > 0.0f;
-
-		const auto content_width = panel_width - panel_padding * 2.0f
-			- (scrollable ? scrollbar_width + scrollbar_gap : 0.0f);
 
 		const auto min = pos;
 		const ImVec2 max{ min.x + panel_width, min.y + header_height + view_height + panel_padding * 0.5f };
@@ -246,8 +317,10 @@ namespace tools_list
 			draw::rect(min, max, title_bar::border_color, 1.0f, panel_rounding);
 		}
 
-		draw::text_centered_y(fonts::font_type::bold, 14.0f,
-			min.x + panel_padding, min.y + header_height * 0.5f, grey, "AVAILABLE TOOLS");
+		text_fit::draw_line_centered_y(fonts::font_type::bold, 14.0f,
+			min.x + panel_padding, min.y + header_height * 0.5f,
+			panel_width - panel_padding * 2.0f, grey,
+			localization::get(localization::entry::tools_list_title));
 
 		draw::rect_filled({ min.x + panel_padding, min.y + header_height - 1.0f },
 			{ max.x - panel_padding, min.y + header_height }, separator_color);
@@ -258,28 +331,29 @@ namespace tools_list
 		ImGui::GetBackgroundDrawList()->PushClipRect(rows_min, rows_max, true);
 
 		ImGui::PushID("tools");
-		const auto busy = overlay::busy() || overlay::busy(overlay::task_slot::background);
 
+		auto row_y = rows_min.y - scroll;
 		for (size_t i = 0; i < tools.size(); ++i)
 		{
-			const ImVec2 row_pos{ min.x + panel_padding,
-				rows_min.y + row_height * static_cast<float>(i) - scroll };
+			const auto& layout = layouts[i];
+			const ImVec2 row_pos{ min.x + panel_padding, row_y };
+			row_y += layout.height;
 
 			// skip rows fully outside the view
-			if (row_pos.y + row_height < rows_min.y || row_pos.y > rows_max.y)
+			if (row_pos.y + layout.height < rows_min.y || row_pos.y > rows_max.y)
 			{
 				continue;
 			}
 
 			ImGui::PushID(static_cast<int>(i));
-			draw_row(tools[i], row_pos, content_width, busy);
+			draw_row(tools[i], layout, row_pos, content_width, busy);
 			ImGui::PopID();
 
 			// no separator after the last row
 			if (i + 1 < tools.size())
 			{
-				draw::rect_filled({ row_pos.x, row_pos.y + row_height - 1.0f },
-					{ row_pos.x + content_width, row_pos.y + row_height }, separator_color);
+				draw::rect_filled({ row_pos.x, row_pos.y + layout.height - 1.0f },
+					{ row_pos.x + content_width, row_pos.y + layout.height }, separator_color);
 			}
 		}
 

@@ -3,6 +3,7 @@
 #include "headless.hpp"
 #include "bootstrapper.hpp"
 #include "dxvk.hpp"
+#include "localization.hpp"
 #include "profiles.hpp"
 #include "steam_shortcuts.hpp"
 #include "tools.hpp"
@@ -72,7 +73,7 @@ namespace headless
 
 		std::string install_folder_problem(const char* error)
 		{
-			return std::format("The Plutonium install folder \"{}\" can't be used. {} Open the launcher to change it.",
+			return localization::format(localization::entry::headless_err_install_folder_problem,
 				utils::io::path_to_utf8(utils::plutonium::get_install_path()), error);
 		}
 
@@ -166,7 +167,7 @@ namespace headless
 					}
 				}
 			}
-			throw std::runtime_error("Usage: --headless [<game> [--profile <positive numeric ID>]]");
+			throw std::runtime_error(localization::c_str(localization::entry::headless_err_usage));
 		}
 
 		int run_game(const arguments& args)
@@ -183,6 +184,7 @@ namespace headless
 			{
 				config::save();
 			}
+			localization::set_language(config::info.language);
 
 			if (config::info.show_debug_console && has_console())
 			{
@@ -206,7 +208,7 @@ namespace headless
 				if (read_error || (shortcut_folder
 					&& !utils::plutonium::same_install_path(shortcut_folder.get(), utils::plutonium::get_install_path())))
 				{
-					return fail("This Steam shortcut uses an old install folder. Open the launcher to refresh it.");
+					return fail(std::string(localization::get(localization::entry::headless_err_old_install_folder)));
 				}
 			}
 
@@ -216,7 +218,7 @@ namespace headless
 			auto* const game = find_game(args.game);
 			if (!args.game.empty() && !game)
 			{
-				return fail(std::format("Unknown game \"{}\".", args.game));
+				return fail(localization::format(localization::entry::headless_err_unknown_game, args.game));
 			}
 
 			if (args.profile)
@@ -227,19 +229,20 @@ namespace headless
 					const auto detected = utils::io::path_to_utf8(bootstrapper::find_game_folder(*game), true);
 					if (detected.empty())
 					{
-						throw std::runtime_error(std::format("Set the {} game folder in profile {}.", game->name, *args.profile));
+						throw std::runtime_error(localization::format(localization::entry::headless_err_set_game_folder,
+							game->name, *args.profile));
 					}
 					settings.install_path = profiles::save_detected_game_folder(*args.profile, game->id, detected);
 				}
 			}
 
 			const overlay::progress progress(overlay::task_slot::foreground);
-			message("Checking for updates...");
+			message(std::string(localization::get(localization::entry::headless_status_checking_updates)));
 
 			l->online_ = utils::http::has_internet_connection();
 			if (!l->online_)
 			{
-				message("No internet connection, skipping updates.");
+				message(std::string(localization::get(localization::entry::headless_status_no_internet)));
 			}
 
 		#ifndef DEBUG
@@ -252,7 +255,7 @@ namespace headless
 				}
 				catch (const std::exception& e)
 				{
-					message(std::format("Could not update the launcher: {}", e.what()));
+					message(localization::format(localization::entry::headless_err_update_launcher, e.what()));
 				}
 			}
 		#endif
@@ -267,18 +270,19 @@ namespace headless
 
 			if (updater::pluto::failed() && !bootstrapper::has_client(utils::plutonium::get_install_path()))
 			{
-				return fail(install_folder_problem(l->online_ ? "The Plutonium client could not be downloaded."
-					: "Plutonium needs an internet connection to update."));
+				return fail(install_folder_problem(localization::c_str(l->online_
+					? localization::entry::headless_err_client_download_failed
+					: localization::entry::headless_err_needs_internet)));
 			}
 
 			if (game && !bootstrapper::can_launch(*game))
 			{
-				return fail("Plutonium is not ready to start. Open the launcher to repair it.");
+				return fail(std::string(localization::get(localization::entry::headless_err_not_ready)));
 			}
 
 			if (updater::pluto::failed())
 			{
-				message("Could not update Plutonium, continuing with the installed version.");
+				message(std::string(localization::get(localization::entry::headless_warn_update_pluto_failed)));
 			}
 
 			std::string warnings;
@@ -300,7 +304,7 @@ namespace headless
 
 			if (game)
 			{
-				message(std::format("Starting {}...", game->name));
+				message(localization::format(localization::entry::headless_status_starting, game->name));
 				if (args.profile)
 				{
 					return bootstrapper::run_shortcut(*game, config::get_game_settings(game->id));

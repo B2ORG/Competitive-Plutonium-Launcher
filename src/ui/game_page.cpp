@@ -4,9 +4,11 @@
 #include "game_list.hpp"
 #include "overlay.hpp"
 #include "settings.hpp"
+#include "text_fit.hpp"
 #include "tools_list.hpp"
 #include "resource.hpp"
 #include "components/bootstrapper.hpp"
+#include "components/localization.hpp"
 #include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -24,7 +26,6 @@ namespace game_page
 		constexpr auto twitch_button_height = 38.0f;
 		constexpr auto twitch_button_padding = 20.0f;
 		constexpr auto twitch_font_size = 16.0f;
-		constexpr auto twitch_label = "Watch competitive players here!";
 		const auto x_pos = game_list::sidebar_width + padding;
 
 		draw::button play_button("##play", { play_width, button_height });
@@ -96,28 +97,27 @@ namespace game_page
 			draw_list->PopClipRect();
 		}
 
-		void draw_play_button(float buttons_y)
+		void draw_play_button(const float buttons_y, const float max_status_width)
 		{
 			const auto* path_error = utils::plutonium::install_path_error();
 			const bool disabled = path_error || updater::pluto::updating() || overlay::busy();
 			const bool failed = updater::pluto::failed();
 			const bool retry_only = !path_error && failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
-			const auto text = retry_only ? "RETRY UPDATE" : "PLAY";
+			const auto text = localization::get(
+				retry_only ? localization::entry::game_page_retry_update : localization::entry::game_page_play);
 			const auto font_size = retry_only ? 18.0f : 25.0f;
 
 			ImGui::BeginDisabled(disabled);
 			const auto button = play_button.place({ x_pos, buttons_y });
 			ImGui::EndDisabled();
-			const auto size = draw::text_size(fonts::font_type::bold, font_size, text);
 			const auto background = disabled ? IM_COL32(100, 106, 116, 255)
 				: button.hovered ? IM_COL32(200, 200, 200, 255) : IM_COL32_WHITE;
 
 			draw::rect_filled(button.min, button.max, background, 5.0f);
 
-			draw::text_centered_y(fonts::font_type::bold, font_size,
-				std::floor((button.min.x + button.max.x - size.x) * 0.5f),
-				(button.min.y + button.max.y) * 0.5f,
-				IM_COL32_BLACK, text);
+			text_fit::draw_line_centered(fonts::font_type::bold, font_size,
+				button.min.x + 10.0f, (button.min.y + button.max.y) * 0.5f,
+				play_width - 20.0f, IM_COL32_BLACK, text);
 
 			if (button.clicked)
 			{
@@ -134,18 +134,31 @@ namespace game_page
 			if (path_error || failed)
 			{
 				const auto status_y = buttons_y + button_height + 8.0f;
-				const auto status = path_error ? path_error : updater::pluto::needs_recovery()
-					? "Plutonium recovery incomplete" : !launcher::get()->online_
-					? "Plutonium needs an internet connection to update" : "Plutonium update failed";
-				draw::text(fonts::font_type::regular, 16.0f, { x_pos, status_y },
-					IM_COL32(255, 190, 90, 255), status);
+				const auto status = path_error ? std::string_view{ path_error }
+					: localization::get(updater::pluto::needs_recovery()
+						? localization::entry::game_page_recovery_incomplete
+						: !launcher::get()->online_
+							? localization::entry::game_page_needs_internet
+							: localization::entry::game_page_update_failed);
 
-				if (!path_error && !retry_only)
+				const auto show_small_retry = !path_error && !retry_only;
+				const auto* retry_small_label = localization::c_str(localization::entry::game_page_retry_update_small);
+				const auto retry_small_reserve = show_small_retry
+					? ImGui::CalcTextSize(retry_small_label).x + ImGui::GetStyle().FramePadding.x * 2.0f + 10.0f
+					: 0.0f;
+				const auto available_status_width = std::max(80.0f, max_status_width - retry_small_reserve);
+
+				const auto fitted = text_fit::draw_line(fonts::font_type::regular, 16.0f,
+					{ x_pos, status_y }, available_status_width, IM_COL32(255, 190, 90, 255), status, 12.0f);
+				text_fit::tooltip_if_truncated(fitted.truncated,
+					{ x_pos, status_y }, { x_pos + fitted.size.x, status_y + fitted.font_size },
+					status, available_status_width);
+
+				if (show_small_retry)
 				{
-					const auto width = draw::text_size(fonts::font_type::regular, 16.0f, status).x;
-					ImGui::SetCursorScreenPos({ x_pos + width + 10.0f, status_y });
+					ImGui::SetCursorScreenPos({ x_pos + fitted.size.x + 10.0f, status_y });
 					ImGui::BeginDisabled(disabled);
-					if (ImGui::SmallButton("Retry update"))
+					if (ImGui::SmallButton(retry_small_label))
 					{
 						updater::pluto::start();
 					}
@@ -173,23 +186,24 @@ namespace game_page
 			}
 		}
 
-		float twitch_button_width()
+		float twitch_button_width(const float max_width)
 		{
-			return draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label).x
-				+ twitch_button_padding * 2.0f;
+			const auto label = localization::get(localization::entry::game_page_watch_competitive);
+			return std::min(max_width, draw::text_size(fonts::font_type::bold, twitch_font_size, label).x
+				+ twitch_button_padding * 2.0f);
 		}
 
-		void draw_twitch_button(const ImVec2 pos, const std::wstring& url)
+		void draw_twitch_button(const ImVec2 pos, const float width, const std::wstring& url)
 		{
-			draw::button twitch_button("##twitch_category", { twitch_button_width(), twitch_button_height });
+			const auto label = localization::get(localization::entry::game_page_watch_competitive);
+			draw::button twitch_button("##twitch_category", { width, twitch_button_height });
 			const auto button = twitch_button.place(pos);
-			const auto text = draw::text_size(fonts::font_type::bold, twitch_font_size, twitch_label);
 
 			draw::rect_filled(button.min, button.max,
 				button.hovered ? IM_COL32(119, 62, 215, 255) : IM_COL32(105, 47, 199, 255), 5.0f);
-			draw::text_centered_y(fonts::font_type::bold, twitch_font_size,
-				std::floor((button.min.x + button.max.x - text.x) * 0.5f),
-				(button.min.y + button.max.y) * 0.5f, IM_COL32_WHITE, twitch_label);
+			text_fit::draw_line_centered(fonts::font_type::bold, twitch_font_size,
+				button.min.x + 10.0f, (button.min.y + button.max.y) * 0.5f,
+				std::max(1.0f, width - 20.0f), IM_COL32_WHITE, label);
 
 			if (button.clicked && url.starts_with(L"https://"))
 			{
@@ -197,21 +211,22 @@ namespace game_page
 			}
 		}
 
-		void draw_game_info(float name_y)
+		void draw_game_info(const float name_y, const float max_width)
 		{
 			auto* game = launcher::get()->current_game_;
 
 			// developer
-			draw::text(fonts::font_type::regular, 20.0f,
-				{ x_pos, name_y - 20.0f }, IM_COL32(150, 150, 150, 255), "TREYARCH STUDIOS");
+			text_fit::draw_line(fonts::font_type::regular, 20.0f,
+				{ x_pos, name_y - 20.0f }, max_width, IM_COL32(150, 150, 150, 255), "TREYARCH STUDIOS");
 
 			// game name
-			draw::text(fonts::font_type::regular, text_size,
-				{ x_pos, name_y }, IM_COL32_WHITE, utils::string::to_upper(game->name));
+			text_fit::draw_line(fonts::font_type::regular, text_size,
+				{ x_pos, name_y }, max_width, IM_COL32_WHITE, utils::string::to_upper(game->name), 34.0f);
 
 			// gametype
-			draw::text(fonts::font_type::bold, text_size,
-				{ x_pos, name_y + text_size }, game->color, "ZOMBIES");
+			text_fit::draw_line(fonts::font_type::bold, text_size,
+				{ x_pos, name_y + text_size }, max_width, game->color,
+				localization::get(localization::entry::game_page_zombies), 34.0f);
 		}
 	}
 
@@ -229,20 +244,24 @@ namespace game_page
 		const auto buttons_y = origin.y + size.y - padding - button_height;
 		const auto name_y = buttons_y - 10.0f - text_size * 2.0f;
 
-		not_permanent_background(origin, size);
-		draw_game_info(name_y);
-		draw_play_button(buttons_y);
-		draw_settings_button(buttons_y);
-
 		// bottom right corner, level with the bottom of the play button
 		const auto right = origin.x + size.x - padding;
 		const auto bottom = origin.y + size.y - padding;
-		const ImVec2 twitch_pos{ right - twitch_button_width(), bottom - twitch_button_height };
-		draw_twitch_button(twitch_pos, game->twitch_category_url);
+		const auto settings_right = x_pos + play_width + button_gap + button_height;
+		const auto max_twitch_width = std::max(120.0f, right - settings_right - 24.0f);
+		const auto twitch_w = twitch_button_width(max_twitch_width);
+		const ImVec2 twitch_pos{ right - twitch_w, bottom - twitch_button_height };
+
+		const ImVec2 tools_pos{ right - tools_list::panel_width, origin.y + padding };
+
+		not_permanent_background(origin, size);
+		draw_game_info(name_y, std::max(160.0f, tools_pos.x - x_pos - 24.0f));
+		draw_play_button(buttons_y, std::max(160.0f, twitch_pos.x - x_pos - 16.0f));
+		draw_settings_button(buttons_y);
+		draw_twitch_button(twitch_pos, twitch_w, game->twitch_category_url);
 
 		// Offline, installed tools can still be removed and kept or cached copies installed.
 		// The tools panel keeps its top right spot and stops above the twitch button.
-		const ImVec2 tools_pos{ right - tools_list::panel_width, origin.y + padding };
 		tools_list::draw(tools_pos, twitch_pos.y - button_gap - tools_pos.y);
 	}
 }
