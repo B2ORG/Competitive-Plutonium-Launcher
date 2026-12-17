@@ -199,25 +199,37 @@ newaction {
         local matched = os.matchfiles(path.join(l10n_dir, "*.json"))
         assert(#matched >= 1, "No localization/*.json files found in " .. l10n_dir)
 
+        local tail_languages = {
+            sga = true,
+        }
+
         local en_file = nil
         local other_files = {}
+        local tail_files = {}
         for _, file_path in ipairs(matched) do
             local stem = path.getbasename(file_path):lower()
             if stem == "en" then
                 assert(en_file == nil, "Duplicate en.json in " .. l10n_dir)
                 en_file = file_path
+            elseif tail_languages[stem] then
+                tail_files[#tail_files + 1] = file_path
             else
                 other_files[#other_files + 1] = file_path
             end
         end
         assert(en_file ~= nil, "Missing required reference localization file: localization/en.json")
 
-        table.sort(other_files, function(a, b)
+        local sort_by_stem = function(a, b)
             return path.getbasename(a):lower() < path.getbasename(b):lower()
-        end)
+        end
+        table.sort(other_files, sort_by_stem)
+        table.sort(tail_files, sort_by_stem)
 
         local ordered_files = { en_file }
         for _, file_path in ipairs(other_files) do
+            ordered_files[#ordered_files + 1] = file_path
+        end
+        for _, file_path in ipairs(tail_files) do
             ordered_files[#ordered_files + 1] = file_path
         end
 
