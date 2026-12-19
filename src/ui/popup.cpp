@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "popup.hpp"
+#include "text_fit.hpp"
 #include "title_bar.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -70,14 +71,16 @@ namespace popup
 
 		constexpr auto icon_width = 12.0f;
 		constexpr auto icon_gap = 8.0f;
+		constexpr auto horizontal_padding = 12.0f;
 		const auto icon_space = leading != icon::none ? icon_width + icon_gap : 0.0f;
-		const auto text = draw::text_size(fonts::font_type::bold, 15.0f, label);
-		const auto start_x = std::floor((item.min.x + item.max.x - text.x - icon_space) * 0.5f);
+		const auto fitted = text_fit::fit_line(fonts::font_type::bold, 15.0f, label,
+			std::max(1.0f, button_width - horizontal_padding - icon_space));
+		const auto start_x = std::floor((item.min.x + item.max.x - fitted.size.x - icon_space) * 0.5f);
 		const auto mid_y = (item.min.y + item.max.y) * 0.5f;
 		const auto color = enabled ? IM_COL32_WHITE : grey;
 
 		draw_icon(leading, { start_x + icon_width * 0.5f, std::floor(mid_y) + 0.5f }, color);
-		draw::text_centered_y(fonts::font_type::bold, 15.0f, start_x + icon_space, mid_y, color, label);
+		draw::text_centered_y(fonts::font_type::bold, fitted.font_size, start_x + icon_space, mid_y, color, fitted.text);
 
 		return enabled && item.clicked;
 	}
@@ -150,24 +153,28 @@ namespace popup
 	{
 		constexpr auto close_size = 32.0f;
 		const auto header_x = popup_min.x + padding;
+		const auto close_x = popup_min.x + width - 20.0f - close_size;
+		const auto text_max_width = std::max(1.0f, close_x - header_x - 12.0f);
 		const auto center_y = popup_min.y + header_height * 0.5f;
 
 		if (subtitle.empty())
 		{
-			draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y, title_color, title);
+			text_fit::draw_line_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y,
+				text_max_width, title_color, title);
 		}
 		else
 		{
-			draw::text_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y - 10.0f, title_color, title);
-			draw::text_centered_y(fonts::font_type::regular, 15.0f, header_x, center_y + 14.0f, grey, subtitle);
+			text_fit::draw_line_centered_y(fonts::font_type::bold, 24.0f, header_x, center_y - 10.0f,
+				text_max_width, title_color, title);
+			text_fit::draw_line_centered_y(fonts::font_type::regular, 15.0f, header_x, center_y + 14.0f,
+				text_max_width, grey, subtitle);
 		}
 
 		draw::rect_filled({ popup_min.x + padding, popup_min.y + header_height - 1.0f },
 			{ popup_min.x + width - padding, popup_min.y + header_height }, separator_color);
 
 		draw::button close_button("##close", { close_size, close_size });
-		const auto close_data = close_button.place({ popup_min.x + width - 20.0f - close_size,
-			center_y - close_size * 0.5f });
+		const auto close_data = close_button.place({ close_x, center_y - close_size * 0.5f });
 
 		if (close_data.hovered)
 		{
@@ -184,50 +191,18 @@ namespace popup
 
 	std::string fit_text(const fonts::font_type font, const float size, const std::string& text, const float max_width)
 	{
-		if (draw::text_size(font, size, text).x <= max_width)
-		{
-			return text;
-		}
-
-		auto result = text;
-		while (!result.empty() && draw::text_size(font, size, result + "...").x > max_width)
-		{
-			// drop one whole code point: its continuation bytes, then its lead byte
-			while (!result.empty() && (static_cast<unsigned char>(result.back()) & 0xC0) == 0x80)
-			{
-				result.pop_back();
-			}
-			if (!result.empty())
-			{
-				result.pop_back();
-			}
-		}
-
-		return result + "...";
+		return text_fit::ellipsis_truncate(font, size, text, max_width);
 	}
 
 	void message(const float x, const float center_y, const float max_width, const ImU32 color,
 		const std::string& text)
 	{
 		constexpr auto size = 13.0f;
-		const auto shown = fit_text(fonts::font_type::regular, size, text, max_width);
-		draw::text_centered_y(fonts::font_type::regular, size, x, center_y, color, shown);
-		if (shown == text)
-		{
-			return;
-		}
-
-		const auto shown_width = draw::text_size(fonts::font_type::regular, size, shown).x;
-		if (ImGui::IsWindowHovered()
-			&& ImGui::IsMouseHoveringRect({ x, center_y - size * 0.5f }, { x + shown_width, center_y + size * 0.5f }))
-		{
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
-			ImGui::BeginTooltip();
-			ImGui::PushTextWrapPos(shown_width);
-			ImGui::TextUnformatted(text.c_str());
-			ImGui::PopTextWrapPos();
-			ImGui::EndTooltip();
-			ImGui::PopStyleVar();
-		}
+		const auto fitted = text_fit::draw_line_centered_y(fonts::font_type::regular, size, x, center_y,
+			max_width, color, text, 10.5f);
+		text_fit::tooltip_if_truncated(fitted.truncated,
+			{ x, center_y - fitted.font_size * 0.5f },
+			{ x + fitted.size.x, center_y + fitted.font_size * 0.5f },
+			text, max_width);
 	}
 }

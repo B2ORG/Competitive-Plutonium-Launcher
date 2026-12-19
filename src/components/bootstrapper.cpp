@@ -2,6 +2,7 @@
 
 #include "bootstrapper.hpp"
 #include "dxvk.hpp"
+#include "localization.hpp"
 #include "updater.hpp"
 #include "tools.hpp"
 #include "window.hpp"
@@ -192,7 +193,7 @@ namespace bootstrapper
 		const auto process = launch(game.vanilla_binary_name, settings.compatibility_mode, args);
 		if (!process)
 		{
-			throw std::runtime_error("Could not start the game.");
+			throw std::runtime_error(localization::c_str(localization::entry::bootstrapper_err_could_not_start));
 		}
 
 		// Keep the Steam shortcut's process chain alive for as long as the game runs.
@@ -242,7 +243,7 @@ namespace bootstrapper
 		const auto settings = config::get_game_settings(game->id);
 		const auto profile_settings = config::info;
 
-		overlay::run_task("LAUNCHING", [=](const overlay::progress& progress)
+		overlay::run_task(localization::c_str(localization::entry::bootstrapper_task_launching), [=](const overlay::progress& progress)
 		{
 			try
 			{
@@ -263,7 +264,7 @@ namespace bootstrapper
 					return;
 				}
 
-				if (!progress(std::format("Starting {}...", name), -1.0f))
+				if (!progress(localization::format(localization::entry::bootstrapper_status_starting, name), -1.0f))
 				{
 					return;
 				}
@@ -272,7 +273,7 @@ namespace bootstrapper
 				const auto process = launch(vanilla_binary_name, settings.compatibility_mode, args);
 				if (!process)
 				{
-					progress("Could not start the game", 0.0f);
+					progress(localization::c_str(localization::entry::bootstrapper_err_could_not_start), 0.0f);
 					progress.wait(10.0f);
 					return;
 				}
@@ -292,7 +293,7 @@ namespace bootstrapper
 				}
 
 				printf("Launch failed: %s\n", e.what());
-				progress(std::format("Launch failed: {}", e.what()), 0.0f);
+				progress(localization::format(localization::entry::bootstrapper_err_launch_failed, e.what()), 0.0f);
 				progress.wait(10.0f);
 			}
 		},

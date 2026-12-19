@@ -2,6 +2,8 @@
 
 #include "steam_shortcut_store.hpp"
 #include "steam.hpp"
+
+#include <components/localization.hpp>
 #include <TlHelp32.h>
 #include <regex>
 
@@ -71,7 +73,7 @@ namespace utils::steam
 			const auto size = GetSystemDirectoryW(system_directory.data(), static_cast<UINT>(system_directory.size()));
 			if (!size || size >= system_directory.size())
 			{
-				throw std::runtime_error("Could not find the system command prompt.");
+				throw std::runtime_error(localization::c_str(localization::entry::steam_err_no_cmd));
 			}
 			const auto cmd = std::filesystem::path(system_directory.data()) / "cmd.exe";
 			if (!under_wine())
@@ -92,7 +94,7 @@ namespace utils::steam
 			}
 			if (target.empty() || start_dir.empty() || compat_data.empty())
 			{
-				throw std::runtime_error("Run the launcher in a Proton prefix to create Steam shortcuts.");
+				throw std::runtime_error(localization::c_str(localization::entry::steam_err_proton_prefix));
 			}
 			// Prefer the prefix's cmd.exe over a symlink target inside a specific Proton version.
 			const auto prefix_cmd = compat_data + "/pfx/drive_c/windows/system32/cmd.exe";
@@ -142,7 +144,7 @@ namespace utils::steam
 
 		[[noreturn]] void bad_vdf()
 		{
-			throw std::runtime_error("Steam's shortcuts.vdf has an unsupported format.");
+			throw std::runtime_error(localization::c_str(localization::entry::steam_err_unsupported_vdf));
 		}
 
 		std::string_view take(std::string_view& data, const size_t size)
@@ -277,7 +279,7 @@ namespace utils::steam
 							{
 								return {};
 							}
-							throw std::runtime_error("Sign in to the Steam account you want to use first.");
+							throw std::runtime_error(localization::c_str(localization::entry::steam_err_sign_in_account));
 						}
 						only = entry.path();
 					}
@@ -289,7 +291,7 @@ namespace utils::steam
 				{
 					return {};
 				}
-				throw std::runtime_error("Sign in to Steam once to create a Steam profile.");
+				throw std::runtime_error(localization::c_str(localization::entry::steam_err_sign_in_once));
 			}
 			return only / "config" / "shortcuts.vdf";
 		}
@@ -301,7 +303,7 @@ namespace utils::steam
 				const auto proc = from_unix_path("/proc");
 				if (proc.empty())
 				{
-					throw std::runtime_error("Could not check whether Steam is running.");
+					throw std::runtime_error(localization::c_str(localization::entry::steam_err_check_running));
 				}
 				for (const auto& pid : std::filesystem::directory_iterator(proc))
 				{
@@ -321,7 +323,7 @@ namespace utils::steam
 			const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
 			if (snapshot == INVALID_HANDLE_VALUE)
 			{
-				throw std::runtime_error("Could not check whether Steam is running.");
+				throw std::runtime_error(localization::c_str(localization::entry::steam_err_check_running));
 			}
 			PROCESSENTRY32W process{};
 			process.dwSize = sizeof(process);
@@ -359,7 +361,7 @@ namespace utils::steam
 			std::ifstream file(path, std::ios::binary);
 			if (!file || std::filesystem::file_size(path) > 16 * 1024 * 1024)
 			{
-				throw std::runtime_error("Could not read Steam's shortcuts.vdf.");
+				throw std::runtime_error(localization::c_str(localization::entry::steam_err_read_vdf));
 			}
 			std::string data(std::istreambuf_iterator<char>(file), {});
 			if (file.bad() || data.empty())
@@ -517,7 +519,7 @@ namespace utils::steam
 			{
 				return;
 			}
-			throw std::runtime_error("Steam installation could not be found.");
+			throw std::runtime_error(localization::c_str(localization::entry::steam_err_not_found));
 		}
 		const auto path = profile(root, !shortcuts.empty());
 		if (path.empty())
@@ -581,7 +583,7 @@ namespace utils::steam
 			{
 				return;
 			}
-			throw std::runtime_error("Could not update Steam shortcuts. Reopen the launcher to retry.");
+			throw std::runtime_error(localization::c_str(localization::entry::steam_err_update_failed));
 		}
 		catch (...)
 		{

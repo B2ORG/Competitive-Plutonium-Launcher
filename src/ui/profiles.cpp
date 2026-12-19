@@ -3,8 +3,10 @@
 #include "profiles.hpp"
 #include "popup.hpp"
 #include "settings.hpp"
+#include "text_fit.hpp"
 #include "title_bar.hpp"
 
+#include <components/localization.hpp>
 #include <components/profiles.hpp>
 #include <components/steam_shortcuts.hpp>
 #include <components/window.hpp>
@@ -115,7 +117,8 @@ namespace profiles_ui
 
 			ImGui::SetCursorScreenPos(pos);
 			ImGui::SetNextItemWidth(width);
-			const auto submitted = ImGui::InputTextWithHint("##profile_name", "Profile name",
+			const auto submitted = ImGui::InputTextWithHint("##profile_name",
+				localization::c_str(localization::entry::profiles_ui_name_hint),
 				name.data(), name.size(), ImGuiInputTextFlags_EnterReturnsTrue);
 			popup::pop_field_style();
 
@@ -125,29 +128,45 @@ namespace profiles_ui
 		void draw_label(const float x, const float mid_y, const std::string& title, const std::string& subtitle,
 			const ImU32 subtitle_color, const float max_width)
 		{
-			const auto shown = popup::fit_text(fonts::font_type::regular, 20.0f, title, max_width);
 			if (subtitle.empty())
 			{
-				draw::text_centered_y(fonts::font_type::regular, 20.0f, x, mid_y, IM_COL32_WHITE, shown);
+				const auto fitted = text_fit::draw_line_centered_y(
+					fonts::font_type::regular, 20.0f, x, mid_y, max_width, IM_COL32_WHITE, title);
+				text_fit::tooltip_if_truncated(fitted.truncated,
+					{ x, mid_y - fitted.font_size * 0.5f },
+					{ x + fitted.size.x, mid_y + fitted.font_size * 0.5f },
+					title, max_width);
 				return;
 			}
 
-			draw::text_centered_y(fonts::font_type::regular, 20.0f, x, mid_y - 10.0f, IM_COL32_WHITE, shown);
-			draw::text_centered_y(fonts::font_type::regular, 14.0f, x, mid_y + 11.0f, subtitle_color,
-				popup::fit_text(fonts::font_type::regular, 14.0f, subtitle, max_width));
+			const auto title_fit = text_fit::draw_line_centered_y(
+				fonts::font_type::regular, 20.0f, x, mid_y - 10.0f, max_width, IM_COL32_WHITE, title);
+			const auto sub_fit = text_fit::draw_line_centered_y(
+				fonts::font_type::regular, 14.0f, x, mid_y + 11.0f, max_width, subtitle_color, subtitle);
+			text_fit::tooltip_if_truncated(title_fit.truncated,
+				{ x, mid_y - 10.0f - title_fit.font_size * 0.5f },
+				{ x + title_fit.size.x, mid_y - 10.0f + title_fit.font_size * 0.5f },
+				title, max_width);
+			text_fit::tooltip_if_truncated(sub_fit.truncated,
+				{ x, mid_y + 11.0f - sub_fit.font_size * 0.5f },
+				{ x + sub_fit.size.x, mid_y + 11.0f + sub_fit.font_size * 0.5f },
+				subtitle, max_width);
 		}
 
-		void draw_badge(const float center_x, const float mid_y, const std::string& label)
+		void draw_badge(const float center_x, const float mid_y, const std::string_view label)
 		{
 			constexpr auto badge_height = 24.0f;
-			const auto text = draw::text_size(fonts::font_type::bold, 13.0f, label);
-			const auto width = text.x + 24.0f;
+			constexpr auto horizontal_padding = 24.0f;
+			const auto fitted = text_fit::fit_line(fonts::font_type::bold, 13.0f, label,
+				std::max(1.0f, switch_width - horizontal_padding));
+			const auto width = std::min(switch_width, fitted.size.x + horizontal_padding);
 			const ImVec2 min{ std::floor(center_x - width * 0.5f), mid_y - badge_height * 0.5f };
 			const ImVec2 max{ min.x + width, mid_y + badge_height * 0.5f };
 
 			draw::rect_filled(min, max, IM_COL32(59, 130, 246, 45), badge_height * 0.5f);
 			draw::rect(min, max, IM_COL32(59, 130, 246, 160), 1.0f, badge_height * 0.5f);
-			draw::text_centered_y(fonts::font_type::bold, 13.0f, min.x + 12.0f, mid_y, accent, label);
+			draw::text_centered_y(fonts::font_type::bold, fitted.font_size,
+				std::floor((min.x + max.x - fitted.size.x) * 0.5f), mid_y, accent, fitted.text);
 		}
 
 		void draw_row(const profiles::entry& item, const float x, const float y, const bool busy)
@@ -181,12 +200,14 @@ namespace profiles_ui
 			{
 				const auto save_x = right - small_button_width * 2.0f - button_gap;
 				const auto submitted = draw_name_input({ left - 4.0f, control_y }, save_x - button_gap - left + 4.0f);
-				if (popup::button("##save", { save_x, control_y }, small_button_width, "SAVE", popup::primary) || submitted)
+				if (popup::button("##save", { save_x, control_y }, small_button_width,
+					localization::get(localization::entry::profiles_ui_save), popup::primary) || submitted)
 				{
 					pending_action = row_action::rename;
 					pending_id = item.id;
 				}
-				if (popup::button("##cancel", { right - small_button_width, control_y }, small_button_width, "CANCEL", popup::neutral))
+				if (popup::button("##cancel", { right - small_button_width, control_y }, small_button_width,
+					localization::get(localization::entry::profiles_ui_cancel), popup::neutral))
 				{
 					stop_edit();
 					error.clear();
@@ -197,14 +218,18 @@ namespace profiles_ui
 			if (this_row && editing == edit_mode::remove)
 			{
 				const auto delete_x = right - small_button_width * 2.0f - button_gap;
-				draw_label(left, mid_y, "Delete " + item.name + "?", "Its Steam shortcuts are removed too", amber,
-					delete_x - button_gap - left);
-				if (popup::button("##confirm_delete", { delete_x, control_y }, small_button_width, "DELETE", popup::danger, !busy))
+				draw_label(left, mid_y,
+					localization::format(localization::entry::profiles_ui_delete_confirm, item.name),
+					std::string{ localization::get(localization::entry::profiles_ui_delete_shortcuts_note) },
+					amber, delete_x - button_gap - left);
+				if (popup::button("##confirm_delete", { delete_x, control_y }, small_button_width,
+					localization::get(localization::entry::profiles_ui_delete), popup::danger, !busy))
 				{
 					pending_action = row_action::remove;
 					pending_id = item.id;
 				}
-				if (popup::button("##cancel", { right - small_button_width, control_y }, small_button_width, "CANCEL", popup::neutral))
+				if (popup::button("##cancel", { right - small_button_width, control_y }, small_button_width,
+					localization::get(localization::entry::profiles_ui_cancel), popup::neutral))
 				{
 					stop_edit();
 					error.clear();
@@ -220,21 +245,25 @@ namespace profiles_ui
 
 			if (active)
 			{
-				draw_badge(switch_x + switch_width * 0.5f, mid_y, "ACTIVE");
+				draw_badge(switch_x + switch_width * 0.5f, mid_y,
+					localization::get(localization::entry::profiles_ui_active));
 			}
-			else if (popup::button("##switch", { switch_x, control_y }, switch_width, "SWITCH", popup::primary, idle && !busy))
+			else if (popup::button("##switch", { switch_x, control_y }, switch_width,
+				localization::get(localization::entry::profiles_ui_switch), popup::primary, idle && !busy))
 			{
 				pending_action = row_action::switch_to;
 				pending_id = item.id;
 			}
 
-			if (popup::icon_button("##rename", { rename_x, control_y }, popup::icon::rename, "Rename", popup::neutral, idle))
+			if (popup::icon_button("##rename", { rename_x, control_y }, popup::icon::rename,
+				localization::c_str(localization::entry::profiles_ui_rename_tooltip), popup::neutral, idle))
 			{
 				start_edit(edit_mode::rename, item.id, item.name);
 			}
 
 			// the active profile can't be deleted, switch away from it first
-			if (!active && popup::icon_button("##delete", { delete_x, control_y }, popup::icon::remove, "Delete", popup::danger,
+			if (!active && popup::icon_button("##delete", { delete_x, control_y }, popup::icon::remove,
+				localization::c_str(localization::entry::profiles_ui_delete_tooltip), popup::danger,
 				idle && !busy && catalog.entries.size() > 1))
 			{
 				start_edit(edit_mode::remove, item.id);
@@ -309,7 +338,7 @@ namespace profiles_ui
 			}
 			if (busy)
 			{
-				messages.emplace_back("Wait for the current launch or update to finish.", grey);
+				messages.emplace_back(localization::get(localization::entry::profiles_ui_busy_notice), grey);
 			}
 			if (const auto& status = steam_shortcuts::status(); !status.empty())
 			{
@@ -329,7 +358,8 @@ namespace profiles_ui
 			{
 				const auto create_x = right - small_button_width * 2.0f - button_gap;
 				const auto submitted = draw_name_input({ x, control_y }, create_x - button_gap - x);
-				if (popup::button("##create", { create_x, control_y }, small_button_width, "CREATE", popup::primary) || submitted)
+				if (popup::button("##create", { create_x, control_y }, small_button_width,
+					localization::get(localization::entry::profiles_ui_create), popup::primary) || submitted)
 				{
 					attempt([&]
 					{
@@ -338,7 +368,7 @@ namespace profiles_ui
 					});
 				}
 				if (popup::button("##cancel_create", { right - small_button_width, control_y }, small_button_width,
-					"CANCEL", popup::neutral))
+					localization::get(localization::entry::profiles_ui_cancel), popup::neutral))
 				{
 					stop_edit();
 					error.clear();
@@ -347,16 +377,20 @@ namespace profiles_ui
 			else
 			{
 				constexpr auto new_width = 160.0f;
-				if (popup::button("##new_profile", { x, control_y }, new_width, "NEW PROFILE", popup::neutral,
+				if (popup::button("##new_profile", { x, control_y }, new_width,
+					localization::get(localization::entry::profiles_ui_new_profile), popup::neutral,
 					editing == edit_mode::none && !catalog.entries.empty(), popup::icon::add))
 				{
 					start_edit(edit_mode::create);
 				}
-				ImGui::SetItemTooltip("Copies your current settings");
+				ImGui::SetItemTooltip("%s", localization::c_str(localization::entry::profiles_ui_new_profile_tooltip));
 
-				constexpr auto restart_width = 140.0f;
+				const auto restart_label = localization::get(localization::entry::profiles_ui_restart_steam);
+				const auto max_restart_width = std::max(140.0f, right - x - new_width - 12.0f);
+				const auto restart_width = std::clamp(
+					draw::text_size(fonts::font_type::bold, 15.0f, restart_label).x + 24.0f, 140.0f, max_restart_width);
 				if (steam_shortcuts::can_restart_steam() && popup::button("##restart_steam",
-					{ right - restart_width, control_y }, restart_width, "RESTART STEAM", popup::neutral, !busy))
+					{ right - restart_width, control_y }, restart_width, restart_label, popup::neutral, !busy))
 				{
 					steam_shortcuts::restart_steam(window::window_handle);
 				}
@@ -406,8 +440,9 @@ namespace profiles_ui
 			draw::rect_filled({ rows_min.x, footer_y - 1.0f }, { rows_min.x + row_width, footer_y }, popup::separator_color);
 			draw_footer({ popup_min.x, footer_y }, popup_max.x, busy, messages);
 
-			const auto close_clicked = popup::header(popup_min, "PROFILES",
-				"Each profile has its own launcher and game settings");
+			const auto close_clicked = popup::header(popup_min,
+				localization::get(localization::entry::profiles_ui_title),
+				localization::get(localization::entry::profiles_ui_subtitle));
 
 			// Escape backs out of an edit first, then closes like the other menus
 			if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))

@@ -3,6 +3,8 @@
 #include "finally.hpp"
 #include "plutonium.hpp"
 
+#include <components/localization.hpp>
+
 namespace utils::plutonium
 {
 	std::filesystem::path get_local_appdata()
@@ -12,7 +14,7 @@ namespace utils::plutonium
 			PWSTR path;
 			if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path)))
 			{
-				throw std::runtime_error("Failed to read APPDATA path!");
+				throw std::runtime_error(localization::c_str(localization::entry::plutonium_err_appdata));
 			}
 
 			auto _ = utils::finally([&path]
@@ -69,18 +71,18 @@ namespace utils::plutonium
 	{
 		if (!path.is_absolute() || path.native().find(L'\0') != std::wstring::npos)
 		{
-			return "Select an absolute Plutonium install folder.";
+			return localization::c_str(localization::entry::plutonium_err_absolute_folder);
 		}
 		if (same_install_path(path, get_regular_install_path()))
 		{
-			return "Choose a separate folder from the regular Plutonium install.";
+			return localization::c_str(localization::entry::plutonium_err_separate_folder);
 		}
 
 		std::error_code error;
 		if (!std::filesystem::is_directory(path / "bin", error)
 			|| !std::filesystem::is_directory(path / "storage", error))
 		{
-			return "Choose an empty folder or an existing Plutonium install (with bin and storage folders).";
+			return localization::c_str(localization::entry::plutonium_err_empty_or_existing);
 		}
 		return nullptr;
 	}
@@ -90,7 +92,7 @@ namespace utils::plutonium
 		if (settings.plutonium_install_path.empty())
 		{
 			return same_install_path(get_launcher_data_path(), get_regular_install_path())
-				? "The default folder points to the regular Plutonium install."
+				? localization::c_str(localization::entry::plutonium_err_default_is_regular)
 				: nullptr;
 		}
 
@@ -100,7 +102,7 @@ namespace utils::plutonium
 		}
 		catch (const std::filesystem::filesystem_error&)
 		{
-			return "The configured Plutonium install folder is invalid.";
+			return localization::c_str(localization::entry::plutonium_err_invalid_folder);
 		}
 	}
 

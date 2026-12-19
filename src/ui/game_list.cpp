@@ -4,6 +4,7 @@
 #include "game_page.hpp"
 #include "title_bar.hpp"
 #include "resource.hpp"
+#include "components/localization.hpp"
 #include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -125,7 +126,7 @@ namespace game_list
 			if (ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(pos, { pos.x + size.x, pos.y + size.y }))
 			{
 				ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 10.0f, 8.0f });
-				ImGui::SetTooltip("Plutonium core revision");
+				ImGui::SetTooltip("%s", localization::c_str(localization::entry::game_list_plutonium_revision_tooltip));
 				ImGui::PopStyleVar();
 			}
 		}

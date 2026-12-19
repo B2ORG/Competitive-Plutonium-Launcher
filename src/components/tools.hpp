@@ -1,5 +1,6 @@
 #pragma once
 
+#include "localization.hpp"
 #include "ui/overlay.hpp"
 #include <utils/b2.hpp>
 
@@ -41,7 +42,7 @@ namespace tools
 		std::string name;
 		std::string hash;
 		std::filesystem::path install_path;
-		std::string description;
+		localization::entry description{};
 
 		bool mandatory = false;
 
