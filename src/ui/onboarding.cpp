@@ -1,46 +1,65 @@
 #include <std_include.hpp>
 
-#include "name_prompt.hpp"
+#include "onboarding.hpp"
 #include "popup.hpp"
 #include "text_fit.hpp"
 #include "title_bar.hpp"
 
 #include "components/localization.hpp"
-#include "components/window.hpp"
-
 #include "components/steam_shortcuts.hpp"
+#include "components/window.hpp"
 
 #include <utils/imgui/fonts.hpp>
 
-namespace name_prompt
+namespace onboarding
 {
 	namespace
 	{
-		constexpr auto popup_id = "##name_prompt";
+		constexpr auto popup_id = "##onboarding";
+		enum class step { inactive, language, name };
+		step current = step::inactive;
 
 		std::array<char, 512> name_buffer{};
 		bool can_skip = false;
+		bool show_language = false;
+		bool focus_name = false;
 
-		void open()
-		{
-			auto username = config::info.username;
-			utils::string::trim(username);
-			can_skip = !username.empty();
-			utils::string::copy(name_buffer.data(), name_buffer.size(), username.c_str());
-			ImGui::OpenPopup(popup_id);
-		}
-
-		bool draw_content()
+		void draw_title(const localization::entry label)
 		{
 			const auto title = text_fit::fit_line(fonts::font_type::bold, 24.0f,
-				localization::get(localization::entry::name_prompt_title),
+				localization::get(label),
 				std::max(1.0f, ImGui::GetContentRegionAvail().x));
 			ImGui::PushFont(fonts::get(fonts::font_type::bold), title.font_size);
 			ImGui::TextUnformatted(title.text.data(), title.text.data() + title.text.size());
 			ImGui::PopFont();
 			ImGui::Separator();
+		}
 
-			if (ImGui::IsWindowAppearing())
+		void draw_language()
+		{
+			draw_title(localization::entry::onboarding_language);
+			const auto width = ImGui::GetContentRegionAvail().x;
+			for (int i = 0; i < static_cast<int>(localization::language::count); ++i)
+			{
+				const auto lang = static_cast<localization::language>(i);
+				const auto& style = lang == localization::current() ? popup::primary : popup::neutral;
+				ImGui::PushID(i);
+				const auto selected = popup::button("##language", ImGui::GetCursorScreenPos(), width,
+					localization::language_display_name(lang), style);
+				ImGui::PopID();
+				if (selected)
+				{
+					localization::set_language(lang);
+					current = step::name;
+					focus_name = true;
+				}
+			}
+		}
+
+		bool draw_name()
+		{
+			draw_title(localization::entry::name_prompt_title);
+			if (std::exchange(focus_name, false) || ImGui::IsWindowAppearing())
 			{
 				ImGui::SetKeyboardFocusHere();
 			}
@@ -54,11 +73,20 @@ namespace name_prompt
 			utils::string::trim(username);
 
 			const auto buttons = ImGui::GetCursorScreenPos();
-			const auto save_clicked = popup::button("##save_name", buttons, 110.0f,
+			const auto gap = ImGui::GetStyle().ItemSpacing.x;
+			const auto width = (ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f;
+			const auto save_clicked = popup::button("##save_name", buttons, width,
 				localization::get(localization::entry::name_prompt_save), popup::primary, !username.empty());
 			const auto skip_clicked = can_skip
-				&& popup::button("##skip_name", { buttons.x + 118.0f, buttons.y }, 90.0f,
+				&& popup::button("##skip_name", { buttons.x + width + gap, buttons.y }, width,
 					localization::get(localization::entry::name_prompt_skip));
+
+			if (show_language && popup::button("##back", { buttons.x + 2.0f * (width + gap), buttons.y }, width,
+				localization::get(localization::entry::onboarding_back)))
+			{
+				current = step::language;
+				return false;
+			}
 
 			const auto enter_pressed = ImGui::IsKeyPressed(ImGuiKey_Enter, false)
 				|| ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
@@ -72,28 +100,58 @@ namespace name_prompt
 			{
 				config::info.username = std::move(username);
 			}
+			return true;
+		}
+
+		void finish()
+		{
+			if (show_language)
+			{
+				config::info.language = localization::language_code(localization::current());
+			}
 			if (!config::save())
 			{
-				// the name still applies to this session
+				// the selection still applies to this session
 				const auto message = localization::format_wide(
-					localization::entry::name_prompt_save_error, config::save_error());
+					localization::entry::settings_save_error, config::save_error());
 				MessageBoxW(window::window_handle, message.c_str(),
-					localization::get_wide(localization::entry::name_prompt_dialog_title).c_str(),
+					localization::get_wide(localization::entry::settings_dialog_title).c_str(),
 					MB_OK | MB_ICONWARNING);
 			}
-			else if (save)
+			else
 			{
 				steam_shortcuts::sync();
 			}
-			return true;
+			current = step::inactive;
 		}
 	}
 
-	bool draw()
+	void begin(const bool first_start)
+	{
+		auto username = config::info.username;
+		utils::string::trim(username);
+		can_skip = !username.empty();
+		show_language = first_start || config::info.language.empty();
+		current = show_language ? step::language : step::name;
+		if (!show_language && can_skip)
+		{
+			current = step::inactive;
+			return;
+		}
+		focus_name = true;
+		utils::string::copy(name_buffer.data(), name_buffer.size(), username.c_str());
+	}
+
+	bool pending()
+	{
+		return current != step::inactive;
+	}
+
+	void draw()
 	{
 		if (!ImGui::IsPopupOpen(popup_id))
 		{
-			open();
+			ImGui::OpenPopup(popup_id);
 		}
 
 		const auto size = ImGui::GetIO().DisplaySize;
@@ -111,14 +169,17 @@ namespace name_prompt
 		// also gives the window its border color
 		popup::push_field_style();
 
-		bool dismissed = false;
 		constexpr auto flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
 			ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings;
 		if (ImGui::BeginPopupModal(popup_id, nullptr, flags))
 		{
-			dismissed = draw_content();
-			if (dismissed)
+			if (current == step::language)
 			{
+				draw_language();
+			}
+			else if (draw_name())
+			{
+				finish();
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::EndPopup();
@@ -127,6 +188,5 @@ namespace name_prompt
 		popup::pop_field_style();
 		ImGui::PopStyleColor(3);
 		ImGui::PopStyleVar(4);
-		return dismissed;
 	}
 }

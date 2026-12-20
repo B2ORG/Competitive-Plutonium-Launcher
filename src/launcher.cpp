@@ -15,7 +15,7 @@
 #include "ui/title_bar.hpp"
 #include "ui/game_list.hpp"
 #include "ui/game_page.hpp"
-#include "ui/name_prompt.hpp"
+#include "ui/onboarding.hpp"
 #include "ui/settings.hpp"
 #include "ui/profiles.hpp"
 #include "ui/overlay.hpp"
@@ -59,7 +59,6 @@ namespace launcher
 	namespace
 	{
 		bool pluto_update_pending = false;
-		bool name_prompt_pending = false;
 
 		void open_console()
 		{
@@ -119,7 +118,7 @@ namespace launcher
 				{
 					if (!pluto_update_pending)
 					{
-						if (!name_prompt_pending)
+						if (!onboarding::pending())
 						{
 							game_list::draw();
 							ImGui::SetCursorPos({ game_list::sidebar_width, title_bar::title_bar_height });
@@ -129,7 +128,7 @@ namespace launcher
 						}
 						else if (!overlay::busy())
 						{
-							name_prompt_pending = !name_prompt::draw();
+							onboarding::draw();
 						}
 					}
 					overlay::draw();
@@ -161,9 +160,10 @@ namespace launcher
 
 		localization::set_language(config::info.language);
 
-		auto username = config::info.username;
-		utils::string::trim(username);
-		name_prompt_pending = !this->headless_ && (this->first_start_ || username.empty());
+		if (!this->headless_)
+		{
+			onboarding::begin(this->first_start_);
+		}
 
 		if (config::info.show_debug_console)
 		{
@@ -227,8 +227,7 @@ namespace launcher
 	void launcher::on_shutdown()
 	{
 		overlay::shutdown();
-		// Leave the first-launch config unwritten until the prompt is answered.
-		if (!this->first_start_ || !name_prompt_pending)
+		if (!this->first_start_ || !onboarding::pending())
 		{
 			config::save();
 		}
