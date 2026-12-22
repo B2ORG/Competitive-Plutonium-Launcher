@@ -2,6 +2,7 @@
 
 #include "zip.hpp"
 #include "crc32.hpp"
+#include "finally.hpp"
 
 namespace utils::zip
 {
@@ -18,6 +19,70 @@ namespace utils::zip
 		constexpr uint16_t flag_encrypted = 0x1;
 
 		constexpr uint32_t max_entry_size = 1024u * 1024u * 1024u;
+
+		constexpr uint16_t flag_utf8 = 0x800;
+		constexpr uint16_t version_needed = 20;
+		constexpr uint16_t method_deflate = 8;
+		constexpr uint32_t directory_attribute = 0x10;
+
+		constexpr size_t chunk_size = 256 * 1024;
+
+		// little endian record
+		class record
+		{
+		public:
+			record& u16(const uint32_t value)
+			{
+				data_.push_back(static_cast<char>(value));
+				data_.push_back(static_cast<char>(value >> 8));
+				return *this;
+			}
+
+			record& u32(const uint32_t value)
+			{
+				return u16(value & 0xFFFF).u16(value >> 16);
+			}
+
+			const std::string& data() const
+			{
+				return data_;
+			}
+
+		private:
+			std::string data_;
+		};
+
+		uint32_t to_u32(const uint64_t value)
+		{
+			// the maximum value is reserved for zip64
+			if (value >= 0xFFFFFFFF)
+			{
+				throw std::runtime_error("The zip archive is over 4 GB");
+			}
+			return static_cast<uint32_t>(value);
+		}
+
+		// DOS date in the high half, DOS time in the low half
+		uint32_t to_dos_time(const FILETIME& time)
+		{
+			// FileTimeToLocalFileTime would apply today's daylight saving offset to every date
+			SYSTEMTIME utc{}, local_time{};
+			FILETIME local{};
+			WORD date = 0, clock = 0;
+			if (!FileTimeToSystemTime(&time, &utc) || !SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local_time)
+				|| !SystemTimeToFileTime(&local_time, &local) || !FileTimeToDosDateTime(&local, &date, &clock))
+			{
+				return (1 << 21) | (1 << 16); // 1980-01-01
+			}
+			return (static_cast<uint32_t>(date) << 16) | clock;
+		}
+
+		uint32_t dos_time_now()
+		{
+			FILETIME now{};
+			GetSystemTimeAsFileTime(&now);
+			return to_dos_time(now);
+		}
 
 		struct entry
 		{
@@ -283,5 +348,175 @@ namespace utils::zip
 		}
 
 		return written;
+	}
+
+	writer::writer(const std::filesystem::path& archive)
+		: stream_(archive, std::ios::binary | std::ios::trunc)
+	{
+		if (!stream_)
+		{
+			throw write_error();
+		}
+	}
+
+	void writer::write(const void* data, const size_t size)
+	{
+		if (!stream_.write(static_cast<const char*>(data), static_cast<std::streamsize>(size)))
+		{
+			throw write_error();
+		}
+	}
+
+	uint32_t writer::offset()
+	{
+		const auto position = static_cast<std::streamoff>(stream_.tellp());
+		if (position < 0)
+		{
+			throw write_error();
+		}
+		return to_u32(static_cast<uint64_t>(position));
+	}
+
+	void writer::write_local_header(const written_entry& item)
+	{
+		const auto header = record()
+			.u32(local_signature)
+			.u16(version_needed).u16(flag_utf8).u16(item.attributes ? 0 : method_deflate)
+			.u32(item.time).u32(item.crc).u32(item.compressed_size).u32(item.size)
+			.u16(static_cast<uint32_t>(item.name.size())).u16(0).data() + item.name;
+		write(header.data(), header.size());
+	}
+
+	void writer::add_directory(const std::string& name)
+	{
+		const written_entry item{ name + '/', dos_time_now(), 0, 0, 0, offset(), directory_attribute };
+		write_local_header(item);
+		entries_.push_back(item);
+	}
+
+	void writer::add(const std::string& name, const uint32_t time,
+		const std::function<size_t(std::span<uint8_t>)>& read)
+	{
+		written_entry item{ name, time, 0, 0, 0, offset(), 0 };
+		write_local_header(item);
+
+		z_stream stream{};
+		// negative window bits = raw deflate, which is what zip stores (no zlib header)
+		if (deflateInit2(&stream, Z_DEFAULT_COMPRESSION, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY) != Z_OK)
+		{
+			throw std::runtime_error("Could not initialize zlib");
+		}
+		const auto _ = finally([&] { deflateEnd(&stream); });
+
+		std::vector<uint8_t> input(chunk_size), output(chunk_size);
+		uint64_t size = 0, compressed_size = 0;
+		auto result = Z_OK;
+		while (result != Z_STREAM_END)
+		{
+			const auto count = read(input);
+			size += count;
+			item.crc = ::crc32(item.crc, input.data(), static_cast<uInt>(count));
+
+			stream.next_in = input.data();
+			stream.avail_in = static_cast<uInt>(count);
+			do
+			{
+				stream.next_out = output.data();
+				stream.avail_out = static_cast<uInt>(output.size());
+				result = deflate(&stream, count ? Z_NO_FLUSH : Z_FINISH);
+				// Z_BUF_ERROR only means there was nothing left to do
+				if (result < 0 && result != Z_BUF_ERROR)
+				{
+					throw std::runtime_error("Could not compress a file");
+				}
+				const auto produced = output.size() - stream.avail_out;
+				write(output.data(), produced);
+				compressed_size += produced;
+			}
+			while (stream.avail_out == 0);
+		}
+
+		// the sizes are only known now
+		item.size = to_u32(size);
+		item.compressed_size = to_u32(compressed_size);
+		stream_.seekp(item.offset);
+		write_local_header(item);
+		stream_.seekp(0, std::ios::end);
+		entries_.push_back(std::move(item));
+	}
+
+	void writer::add_data(const std::string& name, std::string_view data)
+	{
+		add(name, dos_time_now(), [&](const std::span<uint8_t> buffer)
+		{
+			const auto count = data.copy(reinterpret_cast<char*>(buffer.data()), buffer.size());
+			data.remove_prefix(count);
+			return count;
+		});
+	}
+
+	bool writer::add_file(const std::string& name, const std::filesystem::path& file, const read_callback& on_read)
+	{
+		// logs may still be open in a running game
+		const auto handle = CreateFileW(file.c_str(), GENERIC_READ,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+			FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+		if (handle == INVALID_HANDLE_VALUE)
+		{
+			return false;
+		}
+		const auto _ = finally([&] { CloseHandle(handle); });
+
+		FILETIME modified{};
+		GetFileTime(handle, nullptr, nullptr, &modified);
+
+		auto complete = true;
+		add(name, to_dos_time(modified), [&](const std::span<uint8_t> buffer) -> size_t
+		{
+			DWORD count = 0;
+			if (!ReadFile(handle, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr))
+			{
+				complete = false;
+				return 0;
+			}
+			if (on_read)
+			{
+				on_read(count);
+			}
+			return count;
+		});
+		return complete;
+	}
+
+	void writer::finish()
+	{
+		if (entries_.size() >= 0xFFFF)
+		{
+			throw std::runtime_error("Too many files for a zip archive");
+		}
+
+		const auto start = offset();
+		for (const auto& item : entries_)
+		{
+			const auto header = record()
+				.u32(central_signature)
+				.u16(version_needed).u16(version_needed).u16(flag_utf8).u16(item.attributes ? 0 : method_deflate)
+				.u32(item.time).u32(item.crc).u32(item.compressed_size).u32(item.size)
+				.u16(static_cast<uint32_t>(item.name.size())).u16(0).u16(0).u16(0).u16(0)
+				.u32(item.attributes).u32(item.offset).data() + item.name;
+			write(header.data(), header.size());
+		}
+
+		const auto count = static_cast<uint32_t>(entries_.size());
+		const auto end = record()
+			.u32(eocd_signature).u16(0).u16(0).u16(count).u16(count)
+			.u32(offset() - start).u32(start).u16(0).data();
+		write(end.data(), end.size());
+
+		stream_.close();
+		if (!stream_)
+		{
+			throw write_error();
+		}
 	}
 }

@@ -18,6 +18,7 @@
 #include "ui/onboarding.hpp"
 #include "ui/settings.hpp"
 #include "ui/profiles.hpp"
+#include "ui/reporter.hpp"
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
@@ -125,6 +126,7 @@ namespace launcher
 							game_page::draw();
 							settings::draw();
 							profiles_ui::draw();
+							reporter_ui::draw();
 						}
 						else if (!overlay::busy())
 						{
