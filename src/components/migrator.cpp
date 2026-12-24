@@ -22,6 +22,7 @@ namespace migrator
 			"storage\\t6\\images",
 			"storage\\t6\\mods",
 
+            "demonware",
 			"plugins",
 		};
 
