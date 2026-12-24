@@ -2,6 +2,7 @@
 
 #include "profiles.hpp"
 #include "popup.hpp"
+#include "reporter.hpp"
 #include "settings.hpp"
 #include "text_fit.hpp"
 #include "title_bar.hpp"
@@ -468,6 +469,7 @@ namespace profiles_ui
 	void open()
 	{
 		settings::close_settings();
+		reporter_ui::close();
 		visible = true;
 		focus_window = true;
 		reset_scroll = true;

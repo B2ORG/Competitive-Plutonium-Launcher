@@ -2,6 +2,7 @@
 
 #include "settings.hpp"
 #include "popup.hpp"
+#include "reporter.hpp"
 #include "text_fit.hpp"
 #include "title_bar.hpp"
 #include "overlay.hpp"
@@ -344,9 +345,14 @@ namespace settings
 				}
 			});
 
+			auto* problem_report = new button_setting(
+				std::string{ localization::get(entry::settings_report_name) },
+				std::string{ localization::get(entry::settings_report_desc) },
+				std::string{ localization::get(entry::settings_report_btn) }, reporter_ui::open);
+
 			return { "settings", std::string{ localization::get(entry::settings_title) },
 				{ username, language, cinematic, auto_updates, close_on_launch,
-				install_folder, open_folder, manual_migrate, debug_console } };
+				install_folder, open_folder, manual_migrate, problem_report, debug_console } };
 		}
 
 		settings_page get_game_page(const launcher::game& game)
