@@ -9,6 +9,7 @@
 #include "resource.hpp"
 #include "components/bootstrapper.hpp"
 #include "components/localization.hpp"
+#include "components/tools.hpp"
 #include "components/updater.hpp"
 
 #include <utils/imgui/draw.hpp>
@@ -100,12 +101,17 @@ namespace game_page
 		void draw_play_button(const float buttons_y, const float max_status_width)
 		{
 			const auto* path_error = utils::plutonium::install_path_error();
-			const bool disabled = path_error || updater::pluto::updating() || overlay::busy();
+#ifdef CPL_MANIFEST_TOOLS
+			const bool checking = !path_error && launcher::get()->checking_updates();
+#else
+			constexpr bool checking = false;
+#endif
+			const bool disabled = checking || path_error || updater::pluto::updating() || overlay::busy();
 			const bool failed = updater::pluto::failed();
 			const bool retry_only = !path_error && failed && !bootstrapper::can_launch(*launcher::get()->current_game_);
-			const auto text = localization::get(
-				retry_only ? localization::entry::game_page_retry_update : localization::entry::game_page_play);
-			const auto font_size = retry_only ? 18.0f : 25.0f;
+			const auto text = localization::get(checking ? localization::entry::tools_list_checking
+				: retry_only ? localization::entry::game_page_retry_update : localization::entry::game_page_play);
+			const auto font_size = checking || retry_only ? 18.0f : 25.0f;
 
 			ImGui::BeginDisabled(disabled);
 			const auto button = play_button.place({ x_pos, buttons_y });
@@ -119,21 +125,32 @@ namespace game_page
 				button.min.x + 10.0f, (button.min.y + button.max.y) * 0.5f,
 				play_width - 20.0f, IM_COL32_BLACK, text);
 
-			if (button.clicked)
+			const bool requested = button.clicked && !disabled;
+			if (requested && retry_only)
 			{
-				if (retry_only)
-				{
-					updater::pluto::start();
-				}
-				else
-				{
-					bootstrapper::run();
-				}
+				updater::pluto::start();
+			}
+#ifdef CPL_MANIFEST_TOOLS
+			if (tools_list::confirm_play(requested && !retry_only, !disabled && !retry_only))
+#else
+			if (requested && !retry_only)
+#endif
+			{
+				bootstrapper::run();
 			}
 
-			if (path_error || failed)
+			const auto status_y = buttons_y + button_height + 8.0f;
+#ifdef CPL_MANIFEST_TOOLS
+			// The relevant patch can be in another category or below the scroll area.
+			if (!path_error && !retry_only && tools::has_patch_update(launcher::get()->current_game_->id))
 			{
-				const auto status_y = buttons_y + button_height + 8.0f;
+				const auto notice_y = status_y + (failed && !checking ? 21.0f : 0.0f);
+				text_fit::draw_line(fonts::font_type::bold, 16.0f, { x_pos, notice_y }, max_status_width,
+					IM_COL32(255, 190, 90, 255), localization::get(localization::entry::game_page_patch_update));
+			}
+#endif
+			if (path_error || (failed && !checking))
+			{
 				const auto status = path_error ? std::string_view{ path_error }
 					: localization::get(updater::pluto::needs_recovery()
 						? localization::entry::game_page_recovery_incomplete

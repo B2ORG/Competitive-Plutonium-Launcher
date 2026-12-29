@@ -36,9 +36,23 @@ namespace config
 		std::optional<tool_selections> wanted_tools;
 		std::string language = "en";
 
+#ifdef CPL_MANIFEST_TOOLS
+		bool quarantine_unknown_scripts = false;
+		bool background_updates = false;
+
+		bool allow_background_updates() const
+		{
+			return auto_patch_updates && !close_on_launch && background_updates;
+		}
+
+		JS_OBJ(username, last_game, games, show_startup_cinematic,
+			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console,
+			plutonium_install_path, wanted_tools, language, quarantine_unknown_scripts, background_updates);
+#else
 		JS_OBJ(username, last_game, games, show_startup_cinematic,
 			migrated_pluto_files, auto_patch_updates, close_on_launch, show_debug_console,
 			plutonium_install_path, wanted_tools, language);
+#endif
 	};
 
 	extern user_config info;

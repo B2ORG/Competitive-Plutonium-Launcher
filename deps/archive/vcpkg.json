@@ -1,0 +1,12 @@
+{
+  "name": "cpl-manifest-archives",
+  "version-string": "1",
+  "builtin-baseline": "41536654189961b6bf8ff603207f7efc2cf98ca3",
+  "dependencies": [
+    {
+      "name": "libarchive",
+      "default-features": false,
+      "features": ["lzma", "bzip2"]
+    }
+  ]
+}

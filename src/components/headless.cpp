@@ -12,6 +12,7 @@
 #include "ui/overlay.hpp"
 
 #include <utils/http.hpp>
+#include <utils/finally.hpp>
 #include <utils/plutonium.hpp>
 #include <utils/string.hpp>
 
@@ -193,6 +194,9 @@ namespace headless
 				freopen_s(&f, "CONOUT$", "w", stderr);
 			}
 			overlay::set_listener(print_status);
+#ifdef CPL_MANIFEST_TOOLS
+			const auto shutdown = utils::finally([] { overlay::shutdown(); });
+#endif
 
 			if (const auto* error = utils::plutonium::install_path_error())
 			{
@@ -239,19 +243,29 @@ namespace headless
 			const overlay::progress progress(overlay::task_slot::foreground);
 			message(std::string(localization::get(localization::entry::headless_status_checking_updates)));
 
+#ifdef CPL_MANIFEST_TOOLS
+			l->current_game_ = game;
+			l->online_ = true;
+			if (game) l->begin_startup_checks();
+#else
 			l->online_ = utils::http::has_internet_connection();
 			if (!l->online_)
 			{
 				message(std::string(localization::get(localization::entry::headless_status_no_internet)));
 			}
+#endif
 
 		#ifndef DEBUG
 			if (l->online_)
 			{
 				try
 				{
+#ifdef CPL_MANIFEST_TOOLS
+					updater::self::start_check();
+#else
 					// restarts headless when there's an update, and doesn't return
 					updater::self::run(progress);
+#endif
 				}
 				catch (const std::exception& e)
 				{
@@ -260,8 +274,26 @@ namespace headless
 			}
 		#endif
 
+#ifdef CPL_MANIFEST_TOOLS
+			if (game && l->online_) tools::warm_shortcut(config::info, game->id);
+#endif
 			// also recovers an interrupted update when offline
 			updater::pluto::start(true);
+#ifdef CPL_MANIFEST_TOOLS
+			while (game && l->checking_updates() && (overlay::busy(overlay::task_slot::patches)
+				|| overlay::busy(overlay::task_slot::launcher_check)))
+				std::this_thread::sleep_for(std::chrono::milliseconds(5));
+#endif
+#if defined(CPL_MANIFEST_TOOLS) && !defined(DEBUG)
+			try
+			{
+				updater::self::finish_check();
+			}
+			catch (const std::exception& e)
+			{
+				message(localization::format(localization::entry::headless_err_update_launcher, e.what()));
+			}
+#endif
 
 			if (const auto* error = utils::plutonium::install_path_error())
 			{
@@ -288,15 +320,31 @@ namespace headless
 			std::string warnings;
 			if (game)
 			{
-				warnings = dxvk::sync(config::get_game_settings(game->id), l->online_, progress);
+#ifdef CPL_MANIFEST_TOOLS
+				if (updater::pluto::failed())
+				{
+					dxvk::sync(config::get_game_settings(game->id), false, progress);
+				}
+				else
+#endif
+				{
+					warnings = dxvk::sync(config::get_game_settings(game->id), l->online_, progress);
+				}
 			}
 
+#ifdef CPL_MANIFEST_TOOLS
+			if (!tools::prepare_launch(config::info, progress, game ? game->id : std::string{}))
+			{
+				warnings += (warnings.empty() ? std::string{} : "\n") + localization::c_str(localization::entry::patches_quarantine_incomplete);
+			}
+#else
 			const auto tool_warnings = tools::reconcile(config::info, l->online_, progress,
 				game && config::info.auto_patch_updates ? game->id : std::string{});
 			if (!tool_warnings.empty())
 			{
 				warnings += (warnings.empty() ? "" : "\n") + tool_warnings;
 			}
+#endif
 			if (!warnings.empty())
 			{
 				show_warnings(warnings);

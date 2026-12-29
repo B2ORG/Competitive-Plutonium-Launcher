@@ -18,6 +18,7 @@ namespace settings
 	public:
 		std::string name_;
 		std::string description_;
+		bool (*hide_when_)() = nullptr;
 	};
 
 	class toggle_setting final : public setting

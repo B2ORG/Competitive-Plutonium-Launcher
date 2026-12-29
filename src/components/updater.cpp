@@ -3,6 +3,9 @@
 #include "bootstrapper.hpp"
 #include "localization.hpp"
 #include "updater.hpp"
+#ifdef CPL_MANIFEST_TOOLS
+#include "manifest_install.hpp"
+#endif
 
 #include <ui/overlay.hpp>
 #include <utils/finally.hpp>
@@ -29,7 +32,7 @@ namespace updater
 
 		utils::http::progress_callback unknown_length(const progress_callback& progress, const std::string& status)
 		{
-			return [&progress, status](size_t, size_t)
+			return [&progress, status](uint64_t, uint64_t)
 			{
 				return report(progress, status, -1.0f);
 			};
@@ -90,6 +93,10 @@ namespace updater
 			std::atomic<bool> update_failed{ false };
 			std::atomic<bool> recovery_required{ false };
 			std::atomic<unsigned int> installed_revision{ 0 };
+#ifdef CPL_MANIFEST_TOOLS
+			std::atomic<std::shared_ptr<const verified_install>> verified;
+			std::atomic<bool> deferred_for_game{ false };
+#endif
 
 			// remembered next to the install so it still shows when offline
 			std::filesystem::path revision_path(const std::filesystem::path& base_path)
@@ -158,9 +165,20 @@ namespace updater
 				return entries;
 			}
 
-			void recover_install(const std::filesystem::path& base, const std::filesystem::path& transaction)
+			bool recover_install(const std::filesystem::path& base, const std::filesystem::path& transaction)
 			{
 				const auto marker = transaction / "installing";
+#ifdef CPL_MANIFEST_TOOLS
+				// Cancellation and errors can also leave a live journal. Serialize
+				// every recovery with launches and patch commits, including retries.
+				const auto launch_lock = utils::plutonium::lock_game_files();
+				if (utils::plutonium::game_running(base))
+				{
+					recovery_required = std::filesystem::exists(marker);
+					deferred_for_game = true;
+					return false;
+				}
+#endif
 				if (std::filesystem::exists(marker))
 				{
 					const auto backup = transaction / "backup";
@@ -182,6 +200,7 @@ namespace updater
 
 				recovery_required = false;
 				std::filesystem::remove_all(transaction);
+				return true;
 			}
 
 			bool install(const std::filesystem::path& base, const std::filesystem::path& transaction,
@@ -359,7 +378,7 @@ namespace updater
 		}
 
 		static void run_update(const std::filesystem::path& base_path, const std::filesystem::path& transaction,
-			const progress_callback& progress)
+			const progress_callback& progress, const std::chrono::steady_clock::time_point deadline)
 		{
 			const auto checking = std::string(localization::get(localization::entry::updater_status_checking_pluto));
 			if (!report(progress, checking, -1.0f))
@@ -368,7 +387,19 @@ namespace updater
 			}
 
 			utils::plutonium::require_install_path();
+#ifdef CPL_MANIFEST_TOOLS
+			{
+				const auto launch_lock = utils::plutonium::lock_game_files();
+				if (utils::plutonium::game_running(base_path))
+				{
+					deferred_for_game = true;
+					return;
+				}
+				bootstrapper::restore_name();
+			}
+#else
 			bootstrapper::restore_name();
+#endif
 
 			printf("updater: starting plutonium update check\n");
 			printf("updater: base path: \"%ls\" (exists: %s)\n", base_path.c_str(),
@@ -379,8 +410,11 @@ namespace updater
 
 			try
 			{
-				remote_json = utils::http::http_get(PLUTO_UPDATER_URL,
-					unknown_length(progress, checking));
+				// Only bound the automatic metadata check for an existing installation.
+				// A zero curl timeout means unlimited, even if recovery took the whole second.
+				const auto timeout = deadline == std::chrono::steady_clock::time_point{} ? 0ms
+					: std::max(1ms, std::chrono::ceil<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()));
+				remote_json = utils::http::http_get(PLUTO_UPDATER_URL, unknown_length(progress, checking), timeout);
 			}
 			catch (const std::exception& e)
 			{
@@ -400,7 +434,7 @@ namespace updater
 				printf("updater: WARNING: empty response from cdn (offline? blocked? cdn down?)\n");
 			}
 
-			const auto remote_info = pluto::parse_cdn_info(remote_json);
+			auto remote_info = pluto::parse_cdn_info(remote_json);
 
 			printf("Searching \"%ws\" for updates...\n", base_path.c_str());
 
@@ -444,7 +478,7 @@ namespace updater
 					url.c_str(), destination.c_str());
 
 				// the bar covers all the files, each one fills its own share of it
-				const auto file_progress = [&](const std::size_t now, const std::size_t size)
+				const auto file_progress = [&](const uint64_t now, const uint64_t size)
 				{
 					const auto fraction = size
 						? (static_cast<float>(i) + static_cast<float>(now) / static_cast<float>(size))
@@ -473,17 +507,41 @@ namespace updater
 			}
 
 			utils::plutonium::require_install_path();
+#ifdef CPL_MANIFEST_TOOLS
+			const auto launch_lock = utils::plutonium::lock_game_files();
+			if (utils::plutonium::game_running(base_path))
+			{
+				deferred_for_game = true;
+				return;
+			}
+#endif
 			if (outdated.empty())
 			{
 				printf("No Plutonium updates found\n");
-				save_revision(base_path, remote_info.revision);
 			}
-			else if (install(base_path, transaction, outdated, progress))
+			else
 			{
+				if (!install(base_path, transaction, outdated, progress)) return;
 				printf("Plutonium update finished\n");
-				save_revision(base_path, remote_info.revision);
 			}
+			save_revision(base_path, remote_info.revision);
+#ifdef CPL_MANIFEST_TOOLS
+			// Publish only after all client files have been verified and committed.
+			verified.store(std::make_shared<const verified_install>(base_path, std::move(remote_info)));
+#endif
 		}
+
+#ifdef CPL_MANIFEST_TOOLS
+		bool deferred()
+		{
+			return deferred_for_game;
+		}
+
+		std::shared_ptr<const verified_install> verified_client()
+		{
+			return verified.load();
+		}
+#endif
 
 		unsigned int revision()
 		{
@@ -512,11 +570,19 @@ namespace updater
 				return;
 			}
 
+#ifdef CPL_MANIFEST_TOOLS
+			deferred_for_game = false;
+			verified.store(nullptr);
+#endif
 			update_failed = false;
 			recovery_required = true;
 			try
 			{
-				const auto work = [](const overlay::progress& progress)
+				std::chrono::steady_clock::time_point deadline{};
+#ifdef CPL_MANIFEST_TOOLS
+				if (launcher::get()->checking_updates()) deadline = launcher::get()->play_after_;
+#endif
+				const auto work = [game = launcher::get()->current_game_, deadline](const overlay::progress& progress)
 				{
 					try
 					{
@@ -550,7 +616,7 @@ namespace updater
 						const auto close_lock = utils::finally([lock] { CloseHandle(lock); });
 						load_revision(base);
 						progress(localization::c_str(localization::entry::updater_status_checking_interrupted), -1.0f);
-						recover_install(base, transaction);
+						if (!recover_install(base, transaction)) return;
 
 						const auto has_client = bootstrapper::has_client(base);
 						// The startup check can be stale when the player retries after reconnecting.
@@ -560,7 +626,9 @@ namespace updater
 						{
 							try
 							{
-								run_update(base, transaction, progress);
+								const bool optional = deadline != std::chrono::steady_clock::time_point{}
+									&& has_client && game && bootstrapper::has_game(base, *game);
+								run_update(base, transaction, progress, optional ? deadline : std::chrono::steady_clock::time_point{});
 							}
 							catch (...)
 							{
@@ -624,8 +692,20 @@ namespace updater
 			{
 				const auto status = std::string(localization::get(localization::entry::updater_status_downloading_launcher));
 
-				utils::http::download_file(info->url, new_path, [&](const size_t now, const size_t size)
+#ifdef CPL_MANIFEST_TOOLS
+				auto last_change = std::chrono::steady_clock::now();
+				uint64_t received = 0;
+#endif
+				utils::http::download_file(info->url, new_path, [&](const uint64_t now, const uint64_t size)
 				{
+#ifdef CPL_MANIFEST_TOOLS
+					if (received != now)
+					{
+						received = now;
+						last_change = std::chrono::steady_clock::now();
+					}
+					if (std::chrono::steady_clock::now() - last_change >= 8s) return false;
+#endif
 					return report(progress, status, size ? static_cast<float>(now) / static_cast<float>(size) : -1.0f);
 				});
 			}
@@ -648,6 +728,11 @@ namespace updater
 
 			report(progress, std::string(localization::get(localization::entry::updater_status_installing_launcher)), -1.0f);
 
+#ifdef CPL_MANIFEST_TOOLS
+			// Never terminate a patch worker between moving files and saving profile changes.
+			overlay::cancel(overlay::task_slot::patches);
+			tools::manifest_install::wait_for_commit();
+#endif
 			// a running exe can be renamed but not overwritten
 			utils::io::move_file(path, old_path);
 			utils::io::move_file(new_path, path);
@@ -685,7 +770,8 @@ namespace updater
 				&& obj.HasMember("url")
 				&& obj.HasMember("released_at");
 
-			if (!valid)
+			if (!valid || !obj["version"].IsString() || !obj["sha1"].IsString() || !obj["size"].IsUint()
+				|| !obj["url"].IsString() || !obj["released_at"].IsString())
 			{
 				return nullptr;
 			}
@@ -698,6 +784,36 @@ namespace updater
 
 			return new self_cdn_info{ version, hash, size, url, released_at };
 		}
+
+#ifdef CPL_MANIFEST_TOOLS
+		static std::unique_ptr<const self_cdn_info> available;
+
+		void start_check()
+		{
+			overlay::run_task(localization::c_str(localization::entry::updater_status_checking_launcher), [](const overlay::progress& progress)
+			{
+				run(progress);
+			}, { .slot = overlay::task_slot::launcher_check });
+		}
+
+		void finish_check()
+		{
+			// A late metadata response must never interrupt Play or restart a running game.
+			if (overlay::busy(overlay::task_slot::launcher_check))
+			{
+				overlay::cancel(overlay::task_slot::launcher_check);
+				return;
+			}
+			if (!available) return;
+			const auto install = [](const overlay::progress& progress)
+			{
+				utils::nt::library self{};
+				update_self(available.get(), self, progress);
+			};
+			if (launcher::get()->headless_) install(overlay::progress{ overlay::task_slot::foreground });
+			else overlay::run_task(localization::c_str(localization::entry::launcher_updating), install);
+		}
+#endif
 
 		void run(const progress_callback& progress)
 		{
@@ -713,14 +829,20 @@ namespace updater
 				}
 			}
 
+#ifndef CPL_MANIFEST_TOOLS
 			if (!utils::http::has_internet_connection())
 			{
 				printf("No internet connection, skipping the launcher update check...\n");
 				return;
 			}
+#endif
 
-			const auto remote_json = utils::http::http_get(B2_UPDATER_URL,
-				unknown_length(progress, std::string(localization::get(localization::entry::updater_status_checking_launcher))));
+			const auto checking = unknown_length(progress, std::string(localization::get(localization::entry::updater_status_checking_launcher)));
+#ifdef CPL_MANIFEST_TOOLS
+			const auto remote_json = utils::http::http_get(B2_UPDATER_URL, checking, std::chrono::seconds(8));
+#else
+			const auto remote_json = utils::http::http_get(B2_UPDATER_URL, checking);
+#endif
 
 			// no update found
 			if (remote_json.empty())
@@ -728,7 +850,7 @@ namespace updater
 				return;
 			}
 
-			const std::unique_ptr<const self_cdn_info> cdn_info(parse_cdn_info(remote_json));
+			std::unique_ptr<const self_cdn_info> cdn_info(parse_cdn_info(remote_json));
 
 			if (!cdn_info)
 			{
@@ -739,7 +861,11 @@ namespace updater
 			const auto hash_matches = verify_file(self.get_path(), cdn_info->sha1);
 			if (!hash_matches)
 			{
+#ifdef CPL_MANIFEST_TOOLS
+				available = std::move(cdn_info);
+#else
 				update_self(cdn_info.get(), self, progress);
+#endif
 			}
 		}
 	}

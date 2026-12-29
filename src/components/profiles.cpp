@@ -39,10 +39,10 @@ namespace profiles
 			OutputDebugStringA(line.c_str());
 		}
 
-		std::unique_ptr<utils::io::file_lock> lock_store()
+		std::unique_ptr<utils::io::file_lock> lock_store(bool wait = true)
 		{
 			return std::make_unique<utils::io::file_lock>(data_directory() / "state.lock",
-				localization::get(localization::entry::profiles_lock_name));
+				localization::get(localization::entry::profiles_lock_name), wait ? std::function<bool()>{} : [] { return false; });
 		}
 
 		std::filesystem::path state_path()
@@ -579,9 +579,9 @@ namespace profiles
 		sync(state, settings);
 	}
 
-	std::vector<config::user_config> read_all_settings()
+	std::vector<config::user_config> read_all_settings(bool wait)
 	{
-		const auto lock = lock_store();
+		const auto lock = lock_store(wait);
 		const auto state = read_index();
 		std::vector<config::user_config> settings;
 		for (const auto& item : state.entries)
@@ -684,6 +684,9 @@ namespace profiles
 
 	bool switching_blocked()
 	{
+#ifdef CPL_MANIFEST_TOOLS
+		if (overlay::busy(overlay::task_slot::patches)) return true;
+#endif
 		return overlay::busy(overlay::task_slot::foreground) || overlay::busy(overlay::task_slot::background);
 	}
 

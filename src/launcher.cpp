@@ -60,6 +60,9 @@ namespace launcher
 	namespace
 	{
 		bool pluto_update_pending = false;
+#if defined(CPL_MANIFEST_TOOLS) && !defined(DEBUG)
+		bool self_check_pending = false;
+#endif
 
 		void open_console()
 		{
@@ -79,8 +82,15 @@ namespace launcher
 
 		void draw()
 		{
+#ifdef CPL_MANIFEST_TOOLS
+			if (updater::pluto::deferred() && !updater::pluto::updating() && !tools::game_running())
+				pluto_update_pending = true;
+#endif
 			if (pluto_update_pending && !overlay::busy())
 			{
+#ifdef CPL_MANIFEST_TOOLS
+				get()->begin_startup_checks();
+#endif
 				updater::pluto::start();
 				pluto_update_pending = false;
 			}
@@ -90,6 +100,14 @@ namespace launcher
 			// after the Plutonium update has started, so it gets the background slot first
 			if (!pluto_update_pending)
 			{
+#if defined(CPL_MANIFEST_TOOLS) && !defined(DEBUG)
+				if (self_check_pending && !get()->checking_updates() && !updater::pluto::updating()
+					&& !overlay::busy(overlay::task_slot::launcher_check) && !overlay::busy() && !tools::game_running())
+				{
+					self_check_pending = false;
+					updater::self::finish_check();
+				}
+#endif
 				tools::run_queued();
 				dxvk::run_queued();
 			}
@@ -172,8 +190,13 @@ namespace launcher
 			open_console();
 		}
 
+#ifdef CPL_MANIFEST_TOOLS
+		// Try each service independently without waiting for a connectivity probe.
+		get()->online_ = true;
+#else
 		get()->online_ = utils::http::has_internet_connection();
 		printf("Launcher is %s.\n", get()->online_ ? "online" : "offline");
+#endif
 
 		// set last game played (technically selected) from the config
 		set_game_selection(config::info.last_game);
@@ -210,10 +233,15 @@ namespace launcher
 	#ifndef DEBUG
 		if (get()->online_)
 		{
+#ifdef CPL_MANIFEST_TOOLS
+			updater::self::start_check();
+			self_check_pending = true;
+#else
 			overlay::run_task(std::string{ localization::get(localization::entry::launcher_updating) }, [](const overlay::progress& progress)
 			{
 				updater::self::run(progress);
 			});
+#endif
 		}
 	#endif
 

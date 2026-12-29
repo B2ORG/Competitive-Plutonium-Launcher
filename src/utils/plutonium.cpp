@@ -4,6 +4,10 @@
 #include "plutonium.hpp"
 
 #include <components/localization.hpp>
+#ifdef CPL_MANIFEST_TOOLS
+#include <components/profiles.hpp>
+#include <TlHelp32.h>
+#endif
 
 namespace utils::plutonium
 {
@@ -66,6 +70,54 @@ namespace utils::plutonium
 		return CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE) == CSTR_EQUAL
 			|| std::filesystem::equivalent(left, right, error);
 	}
+
+#ifdef CPL_MANIFEST_TOOLS
+	io::file_lock lock_game_files()
+	{
+		return io::file_lock(profiles::data_directory() / "game-files.lock",
+			localization::c_str(localization::entry::tools_lock_name));
+	}
+
+	bool game_running(const std::filesystem::path& root)
+	{
+		// Compatibility mode renames the bootstrapper to the vanilla executable.
+		// Account for launches by Steam or another launcher using this installation.
+		static const auto names = []
+		{
+			std::vector<std::wstring> result{ L"plutonium-bootstrapper-win32.exe" };
+			for (const auto* game : launcher::get()->get_supported_games())
+			{
+				result.push_back(string::from_utf8(game->vanilla_binary_name));
+				result.push_back(string::from_utf8(game->binary_name + ".exe"));
+			}
+			return result;
+		}();
+		const auto snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+		if (snapshot == INVALID_HANDLE_VALUE) return true;
+		const auto close = finally([&] { CloseHandle(snapshot); });
+		PROCESSENTRY32W entry{};
+		entry.dwSize = sizeof(entry);
+		for (auto next = Process32FirstW(snapshot, &entry); next; next = Process32NextW(snapshot, &entry))
+		{
+			if (std::ranges::none_of(names, [&](const auto& name) { return !_wcsicmp(entry.szExeFile, name.c_str()); }))
+				continue;
+			const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
+			if (!process)
+			{
+				if (GetLastError() == ERROR_INVALID_PARAMETER) continue; // Exited since the snapshot.
+				return true;
+			}
+			const auto release = finally([&] { CloseHandle(process); });
+			std::wstring path(32768, L'\0');
+			auto size = static_cast<DWORD>(path.size());
+			if (!QueryFullProcessImageNameW(process, 0, path.data(), &size)) return true;
+			path.resize(size);
+			const auto folder = std::filesystem::path(path).parent_path();
+			if (same_install_path(folder, root / "bin") || same_install_path(folder, root / "games")) return true;
+		}
+		return GetLastError() != ERROR_NO_MORE_FILES;
+	}
+#endif
 
 	const char* install_path_error(const std::filesystem::path& path)
 	{

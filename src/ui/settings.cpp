@@ -39,6 +39,7 @@ namespace settings
 			text_fit::wrapped_text name;
 			text_fit::wrapped_text description;
 			float row_height = setting_height;
+			float indent = 0.0f;
 		};
 
 		bool reset_scroll = false;
@@ -127,7 +128,11 @@ namespace settings
 
 		bool can_change_install_folder()
 		{
-			if (updater::pluto::updating() || overlay::busy())
+			auto busy = updater::pluto::updating() || overlay::busy();
+#ifdef CPL_MANIFEST_TOOLS
+			busy |= overlay::busy(overlay::task_slot::patches);
+#endif
+			if (busy)
 			{
 				show_install_error(localization::get(localization::entry::settings_install_folder_wait_task));
 				return false;
@@ -315,6 +320,14 @@ namespace settings
 				std::string{ localization::get(entry::settings_close_on_launch_desc) },
 				&config::info.close_on_launch);
 
+#ifdef CPL_MANIFEST_TOOLS
+			auto* background_updates = new toggle_setting(
+				std::string{ localization::get(entry::settings_background_updates_name) },
+				std::string{ localization::get(entry::settings_background_updates_desc) },
+				&config::info.background_updates);
+			background_updates->hide_when_ = [] { return config::info.close_on_launch || !config::info.auto_patch_updates; };
+#endif
+
 			auto* debug_console = new toggle_setting(
 				std::string{ localization::get(entry::settings_debug_console_name) },
 				std::string{ localization::get(entry::settings_debug_console_desc) },
@@ -351,7 +364,15 @@ namespace settings
 				std::string{ localization::get(entry::settings_report_btn) }, reporter_ui::open);
 
 			return { "settings", std::string{ localization::get(entry::settings_title) },
-				{ username, language, cinematic, auto_updates, close_on_launch,
+				{ username, language, cinematic, auto_updates,
+#ifdef CPL_MANIFEST_TOOLS
+				new toggle_setting(std::string{ localization::get(entry::settings_quarantine_name) },
+					std::string{ localization::get(entry::settings_quarantine_desc) }, &config::info.quarantine_unknown_scripts),
+#endif
+				close_on_launch,
+#ifdef CPL_MANIFEST_TOOLS
+				background_updates,
+#endif
 				install_folder, open_folder, manual_migrate, problem_report, debug_console } };
 		}
 
@@ -400,9 +421,17 @@ namespace settings
 
 		setting_layout measure_setting(const setting& s)
 		{
-			const auto max_width = std::max(80.0f, setting_width - s.control_area_width() - label_control_gap);
-
 			setting_layout layout{};
+			if (s.hide_when_)
+			{
+				if (s.hide_when_())
+				{
+					layout.row_height = 0.0f;
+					return layout;
+				}
+				layout.indent = 26.0f;
+			}
+			const auto max_width = std::max(80.0f, setting_width - layout.indent - s.control_area_width() - label_control_gap);
 			layout.name = text_fit::measure_wrapped(fonts::font_type::regular, 20.0f, s.name_, max_width, 2, 15.0f);
 			if (!s.description_.empty())
 			{
@@ -447,7 +476,13 @@ namespace settings
 			const auto control_x = x + setting_width - control_width;
 			const auto control_y = y + (layout.row_height - control_height) * 0.5f;
 
-			draw_label(s, layout, x, y + layout.row_height * 0.5f);
+			const auto middle = y + layout.row_height * 0.5f;
+			if (layout.indent > 0.0f)
+			{
+				draw::rect_filled({ x + 7, y }, { x + 9, middle + 1 }, popup::separator_color);
+				draw::rect_filled({ x + 9, middle - 1 }, { x + 19, middle + 1 }, popup::separator_color);
+			}
+			draw_label(s, layout, x + layout.indent, middle);
 			s.draw({ control_x, control_y });
 		}
 
@@ -477,6 +512,7 @@ namespace settings
 				for (size_t i = 0; i < settings_count; ++i)
 				{
 					const auto& layout = layouts[i];
+					if (layout.row_height == 0.0f) continue;
 
 					ImGui::PushID(static_cast<int>(i));
 					draw_setting(*page.settings[i], layout, origin.x, y);
@@ -619,6 +655,14 @@ namespace settings
 		if (item.clicked)
 		{
 			*this->var_ = !*this->var_;
+#ifdef CPL_MANIFEST_TOOLS
+			if (var_ == &config::info.quarantine_unknown_scripts) tools::queue_reconcile();
+			if (var_ == &config::info.background_updates || var_ == &config::info.close_on_launch
+				|| var_ == &config::info.auto_patch_updates)
+			{
+				tools::update_download_settings(var_ == &config::info.auto_patch_updates);
+			}
+#endif
 			change_made = true;
 		}
 

@@ -95,6 +95,13 @@ IDR_BO1_ICON          RCDATA "resources/t5.png"
 IDR_BO2_ICON          RCDATA "resources/t6.png"
 IDR_SETTINGS_ICON     RCDATA "resources/settings.png"
 
+#ifdef CPL_MANIFEST_TOOLS
+NOTICE_LIBARCHIVE RCDATA "../build/archive/x86-windows-static/share/libarchive/copyright"
+NOTICE_LIBLZMA RCDATA "../build/archive/x86-windows-static/share/liblzma/copyright"
+NOTICE_BZIP2 RCDATA "../build/archive/x86-windows-static/share/bzip2/copyright"
+NOTICE_ZLIB RCDATA "../build/archive/x86-windows-static/share/zlib/copyright"
+#endif
+
 #endif    // English (United States) resources
 /////////////////////////////////////////////////////////////////////////////
 

@@ -1,5 +1,7 @@
 #include <std_include.hpp>
 
+#ifndef CPL_MANIFEST_TOOLS
+
 #include "ui/overlay.hpp"
 #include "tools.hpp"
 #include "profiles.hpp"
@@ -591,7 +593,7 @@ namespace tools
 
 					const auto status = localization::format(localization::entry::tools_status_downloading, t.name);
 					utils::http::download_file(remote->download_url, temp,
-						[&](size_t now, size_t total)
+						[&](uint64_t now, uint64_t total)
 					{
 						return progress(status, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
 					});
@@ -1345,3 +1347,4 @@ namespace tools
 		});
 	}
 }
+#endif
