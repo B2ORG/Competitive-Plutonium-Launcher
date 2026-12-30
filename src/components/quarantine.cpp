@@ -55,7 +55,7 @@ namespace quarantine
 			{
 				return project->game_id == game && std::ranges::any_of(project->files, [&](const auto& file)
 				{
-					return file.kind == manifest::install_kind::gsc && !file.digest().empty()
+					return file.script() && !file.digest().empty()
 						&& (file.crc32.empty() || file.crc32 == crc) && (file.sha256.empty() || file.sha256 == sha);
 				});
 			});

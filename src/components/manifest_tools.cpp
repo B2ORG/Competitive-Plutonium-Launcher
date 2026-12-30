@@ -73,7 +73,7 @@ namespace tools
 			{
 				return !managed && !info.wanted && recognized && info.outdated() && !info.needs_choice
 					&& previous && std::ranges::any_of(previous->own_files(), [](const auto& f)
-						{ return f.kind == manifest::install_kind::gsc; });
+						{ return f.script(); });
 			}
 
 			void add_alias(const std::string& key)
@@ -554,8 +554,11 @@ namespace tools
 
 		std::span<const manifest::file> script_copies(const snapshot& view, const manifest::file& f)
 		{
-			if (f.kind != manifest::install_kind::gsc) return {};
-			const auto it = view.script_copies.find(f.path.parent_path());
+			if (!f.script()) return {};
+			const auto folder = f.kind == manifest::install_kind::map_gsc
+				? f.path.parent_path().parent_path()
+				: f.path.parent_path();
+			const auto it = view.script_copies.find(folder);
 			if (it == view.script_copies.end()) return {};
 			return it->second;
 		}
@@ -568,13 +571,15 @@ namespace tools
 
 			// A damaged script has no usable release digest. Only its exact former
 			// location qualifies, and never if it belongs to another offered patch.
-			const auto old = manifest::gsc_folder(project.game_id, script_tree::legacy) / expected.path.filename();
+			const auto old = expected.kind == manifest::install_kind::map_gsc
+				? manifest::gsc_folder(project.game_id, script_tree::legacy) / expected.path.parent_path().filename() / expected.path.filename()
+				: manifest::gsc_folder(project.game_id, script_tree::legacy) / expected.path.filename();
 			if (!manifest::same_path(observed.path, old)) return false;
 			return std::ranges::none_of(view.projects, [&](const auto& other)
 			{
 				return other->game_id == project.game_id && std::ranges::any_of(other->files, [&](const auto& file)
 				{
-					return file.kind == manifest::install_kind::gsc && same_script(observed, file);
+					return file.script() && same_script(observed, file);
 				});
 			});
 		}
@@ -1177,8 +1182,8 @@ namespace tools
 				{
 					if (f.packaged()) continue;
 					const auto path = canonical_path(view, root, f);
-					if (f.kind == manifest::install_kind::gsc) declared_scripts.emplace(f.path, &f);
-					if (enqueue(path, f.kind == manifest::install_kind::gsc, protect.contains(project->id))) loose.push_back(path);
+					if (f.script()) declared_scripts.emplace(f.path, &f);
+					if (enqueue(path, f.script(), protect.contains(project->id))) loose.push_back(path);
 				}
 			}
 			for (const auto& entry : legacy_paths)

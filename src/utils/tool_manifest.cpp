@@ -177,6 +177,7 @@ namespace utils::tool_manifest
 		{
 			const auto type = required(node, "install_type");
 			if (type == "gsc") return install_kind::gsc;
+			if (type == "map_gsc") return install_kind::map_gsc;
 			if (type == "plugin") return install_kind::plugin;
 			if (type == "mod") return install_kind::mod;
 			if (type == "usermap") return install_kind::usermap;
@@ -192,7 +193,8 @@ namespace utils::tool_manifest
 			const auto name = required(node, "install_name");
 			const auto package = optional(node, "package");
 			const auto types = strings(node, "types");
-			if (!safe_name(name) || (result.packaged() ? !safe_name(package) : !package.empty()))
+			const bool needs_package = result.packaged() || result.kind == install_kind::map_gsc;
+			if (!safe_name(name) || (needs_package ? !safe_name(package) : !package.empty()))
 			{
 				throw validation_error(localization::entry::patches_err_unsafe_path);
 			}
@@ -210,6 +212,11 @@ namespace utils::tool_manifest
 				if (ext != ".gsc" || !std::ranges::contains(types, "gsc"))
 					throw validation_error(localization::entry::patches_err_location);
 				result.path = gsc_folder(game, script_tree::raw) / filename;
+				break;
+			case install_kind::map_gsc:
+				if (ext != ".gsc" || !std::ranges::contains(types, "gsc"))
+					throw validation_error(localization::entry::patches_err_location);
+				result.path = gsc_folder(game, script_tree::raw) / io::path_from_utf8(package) / filename;
 				break;
 			case install_kind::mod:
 			case install_kind::usermap:

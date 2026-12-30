@@ -58,7 +58,8 @@ namespace
 		const std::string& kind = "gsc", const std::string& package = "")
 	{
 		const auto hash = utils::crc32::to_readable_string(utils::crc32::from_data(bytes.data(), bytes.size()));
-		return R"({"name":"label","types":[")" + kind + R"("],"games":[],"install_type":")" + kind
+		const auto type = kind == "map_gsc" ? std::string("gsc") : kind;
+		return R"({"name":"label","types":[")" + type + R"("],"games":[],"install_type":")" + kind
 			+ R"(","package":)" + (package.empty() ? "null" : "\"" + package + "\"") + R"(,"install_name":")" + path
 			+ R"(","entry":)" + (entry ? "true" : "false") + R"(,"download_url":"https://example.org/package",)"
 			+ R"("checksums":{"crc32":")" + hash + R"(","sha256":null}})";
@@ -1012,6 +1013,34 @@ namespace
 			"direct mod destination");
 		check(parse(file("zm_x.ipak", "map", true, "usermap", "zm_x"))->files[0].path == "storage/t6/usermaps/zm_x/zm_x.ipak",
 			"direct usermap destination");
+		const auto map_script = parse(file("o-prac-menu.gsc", "origins", true, "map_gsc", "zm_tomb"));
+		check(!map_script->unavailable && map_script->files.size() == 1
+			&& map_script->files[0].kind == api::install_kind::map_gsc
+			&& !map_script->files[0].packaged() && map_script->files[0].package.empty()
+			&& map_script->files[0].script()
+			&& map_script->files[0].path == "storage/t6/raw/scripts/zm/zm_tomb/o-prac-menu.gsc",
+			"map_gsc destination and loose script semantics");
+		const auto custom_map = parse(file("menu.gsc", "custom", true, "map_gsc", "sanatorium"));
+		check(!custom_map->unavailable
+			&& custom_map->files[0].path == "storage/t6/raw/scripts/zm/sanatorium/menu.gsc",
+			"map_gsc accepts arbitrary safe map folder names");
+		for (const auto* game : { "t4", "t5" })
+		{
+			const auto manifest = utils::string::replace(
+				list(project("a", file("patch.gsc", "sp", true, "map_gsc", "sanatorium"))), "t6", game);
+			check(api::parse(manifest, game).at(0)->files.at(0).path == fs::path("storage") / game / "raw/scripts/sp/sanatorium/patch.gsc",
+				"single player map_gsc mapping");
+		}
+		for (const auto* folder : { "", ".", "..", "aux", "zm_tomb/sub", "C:", "zm_tomb.", "zm_tomb " })
+			check(parse(file("o-prac-menu.gsc", "origins", true, "map_gsc", folder))->unavailable.has_value(),
+				"map_gsc requires a single safe package folder and never falls back to scripts root");
+		check(parse(file("patch.gsc", "f", true, "gsc", "zm_tomb"))->unavailable.has_value(),
+			"gsc rejects non-null package");
+		check(parse(file("o-prac-menu.lua", "f", true, "map_gsc", "zm_tomb"))->unavailable.has_value(),
+			"map_gsc requires .gsc extension");
+		check(parse(utils::string::replace(file("o-prac-menu.gsc", "f", true, "map_gsc", "zm_tomb"),
+			R"("types":["gsc"])", R"("types":["map_gsc"])"))->unavailable.has_value(),
+			"map_gsc requires gsc in types");
 	}
 
 	void interrupted_transfer_tests()
@@ -1741,6 +1770,100 @@ namespace
 		rejects([&] { tools::manifest_install::apply(plan, rollback, sandbox / "repair-cache", true, progress, [] {}); });
 		check(utils::io::read_file(rollback / relative) == "edited after scan"
 			&& !fs::exists(rollback / target.lexically_relative(root)), "repair cannot move a file edited after scanning");
+	}
+
+	void map_gsc_tests()
+	{
+		root = sandbox / "map-gsc";
+		config::info = {};
+		config::info.wanted_tools.emplace();
+		config::info.auto_patch_updates = false;
+		t5_catalog.clear();
+		launcher::get()->online_ = true;
+
+		const auto scripts = root / "storage/t6/raw/scripts/zm";
+		const auto misplaced = scripts / "o-prac-menu.gsc";
+		const auto target = scripts / "zm_tomb/o-prac-menu.gsc";
+		const auto sibling = scripts / "zm_tomb/other.gsc";
+		const auto row = [] { return tools::get_tools("t6").at(0); };
+
+		// Misplaced copy in scripts/zm/ with matching checksum and up_to_date response triggers repair.
+		catalog = list(project("prac", file("o-prac-menu.gsc", "prac-v1", true, "map_gsc", "zm_tomb")));
+		updates = R"({"installed":[],"unknown":[]})";
+		utils::io::write_file(misplaced, "prac-v1");
+		tools::refresh_catalog();
+		check(row().installed && row().can_repair() && row().installed_version == "1"
+			&& !row().outdated() && !fs::exists(target),
+			"misplaced map_gsc in scripts/zm offers repair");
+
+		const auto before = downloads;
+		launcher::get()->online_ = false;
+		tools::set_wanted(*row().def, true);
+		check(downloads == before && !fs::exists(misplaced)
+			&& utils::io::read_file(target) == "prac-v1"
+			&& row().status == tools::state::ready && row().installed && !row().can_repair(),
+			"repair relocates misplaced map_gsc into map folder offline and removes scripts/zm copy");
+
+		// Duplicate misplaced copy alongside the correct map folder copy also offers repair.
+		launcher::get()->online_ = true;
+		utils::io::write_file(misplaced, "prac-v1");
+		tools::refresh_catalog();
+		check(row().can_repair() && fs::exists(misplaced) && fs::exists(target),
+			"duplicate misplaced map_gsc offers repair");
+		tools::set_wanted(*row().def, true);
+		check(downloads == before && !fs::exists(misplaced)
+			&& utils::io::read_file(target) == "prac-v1" && !row().can_repair(),
+			"repair removes duplicate misplaced map_gsc");
+
+		// Uninstall removes only the map_gsc file and preserves the map folder and sibling scripts.
+		utils::io::write_file(sibling, "keep-sibling");
+		tools::set_wanted(*row().def, false);
+		check(!fs::exists(target) && fs::is_directory(target.parent_path())
+			&& utils::io::read_file(sibling) == "keep-sibling",
+			"map_gsc uninstall preserves map folder and other scripts");
+
+		// Installing from an archive extracts only the listed file by checksum into the map folder.
+		catalog = utils::string::replace(catalog, R"("archive":false)", R"("archive":true)");
+		download = package_zip({ { "nested/renamed.gsc", "prac-v1" }, { "nested/extra.txt", "ignore" } });
+		tools::set_wanted(*row().def, true);
+		check(utils::io::read_file(target) == "prac-v1"
+			&& !fs::exists(target.parent_path() / "extra.txt")
+			&& utils::io::read_file(sibling) == "keep-sibling",
+			"map_gsc archive install extracts only matched script into map folder");
+
+		// Quarantine exempts catalog-offered map_gsc files.
+		client_manifest = std::make_shared<const updater::pluto::verified_install>(root, updater::pluto_cdn_info{ "test", 5371, "", {} });
+		fs::remove(sibling);
+		const auto target_crc = utils::crc32::to_readable_string(utils::crc32::from_data("prac-v1", 7));
+		const auto target_sha = api::sha256(target);
+		const api::checksum_results quarantine_answers{
+			{ target_crc, api::recognition::unknown },
+			{ target_sha, api::recognition::unknown }
+		};
+		const auto parsed = api::parse(catalog, "t6");
+		config::info.quarantine_unknown_scripts = true;
+		check(quarantine::apply(config::info, "t6", progress, quarantine_answers, parsed)
+			&& fs::exists(target), "quarantine does not move offered map_gsc");
+		config::info.quarantine_unknown_scripts = false;
+
+		// Version upgrade from gsc in scripts/zm/ to map_gsc in scripts/zm/zm_tomb/.
+		tools::set_wanted(*row().def, false);
+		const auto old_file = file("o-prac-menu.gsc", "prac-old");
+		const auto old_proj = project("prac", old_file);
+		const auto new_proj = project("prac", file("o-prac-menu.gsc", "prac-new", true, "map_gsc", "zm_tomb"), "", "2");
+		catalog = list(new_proj);
+		updates = R"({"installed":[)" + update_to(old_proj, new_proj, old_file) + "]}";
+		utils::io::write_file(misplaced, "prac-old");
+		tools::refresh_catalog();
+		check(row().installed && row().installed_version == "1" && row().status == tools::state::update_available,
+			"gsc to map_gsc version upgrade detected");
+		download = "prac-new";
+		on_download = [&](const std::string&) { updates = R"({"installed":[],"unknown":[]})"; };
+		tools::set_wanted(*row().def, true);
+		on_download = {};
+		check(!fs::exists(misplaced) && utils::io::read_file(target) == "prac-new"
+			&& row().status == tools::state::ready && row().installed_version == "2",
+			"gsc to map_gsc upgrade installs in map folder and removes old scripts/zm copy");
 	}
 
 	void verify_client_fixture()
@@ -2520,6 +2643,7 @@ int main()
 		script_to_mod_tests();
 		legacy_script_tests();
 		legacy_repair_tests();
+		map_gsc_tests();
 		puts("Manifest tests passed");
 		return 0;
 	}

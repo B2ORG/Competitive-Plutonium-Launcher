@@ -10,7 +10,7 @@ namespace utils::tool_manifest
 	enum class script_tree { raw, legacy };
 	std::filesystem::path gsc_folder(const std::string& game, script_tree tree);
 
-	enum class install_kind { gsc, plugin, mod, usermap };
+	enum class install_kind { gsc, map_gsc, plugin, mod, usermap };
 	bool safe_name(const std::string& name);
 	bool package_asset(const std::filesystem::path& filename);
 	bool safe_package_path(const std::filesystem::path& relative);
@@ -27,6 +27,7 @@ namespace utils::tool_manifest
 
 		bool operator==(const file&) const = default;
 		bool packaged() const { return kind == install_kind::mod || kind == install_kind::usermap; }
+		bool script() const { return kind == install_kind::gsc || kind == install_kind::map_gsc; }
 
 		const std::string& digest() const { return sha256.empty() ? crc32 : sha256; }
 	};
