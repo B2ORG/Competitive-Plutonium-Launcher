@@ -20,7 +20,6 @@ namespace utils::tool_manifest
 		std::filesystem::path path;
 		std::string url, crc32, sha256, release;
 		bool archive = false;
-		bool entry = false;
 		install_kind kind{};
 		std::filesystem::path package;
 		bool supplemental = false; // Unlisted archive member, never a required payload.

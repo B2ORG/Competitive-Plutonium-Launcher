@@ -255,7 +255,6 @@
   "patches.err.unsafe_path": "Caminho do pacote inseguro",
   "patches.err.archive_format": "Formato incompatível. Use ZIP, 7z, RAR, TAR, TAR.GZ ou TGZ.",
   "patches.err.checksum": "Soma de verificação do arquivo inválida",
-  "patches.err.entry": "Indicador de entrada inválido",
   "patches.err.location": "Local de instalação não compatível",
   "patches.err.mandatory": "Indicador de obrigatoriedade inválido",
   "patches.err.missing_download": "Nenhum download verificado disponível",

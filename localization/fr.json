@@ -255,7 +255,6 @@
   "patches.err.unsafe_path": "Chemin du paquet non sécurisé",
   "patches.err.archive_format": "Archive non prise en charge. Utilisez ZIP, 7z, RAR, TAR, TAR.GZ ou TGZ.",
   "patches.err.checksum": "Somme de contrôle du fichier invalide",
-  "patches.err.entry": "Indicateur d’entrée invalide",
   "patches.err.location": "Emplacement d’installation non pris en charge",
   "patches.err.mandatory": "Indicateur d’obligation invalide",
   "patches.err.missing_download": "Aucun téléchargement vérifié",

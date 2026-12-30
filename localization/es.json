@@ -255,7 +255,6 @@
   "patches.err.unsafe_path": "Ruta del paquete no segura",
   "patches.err.archive_format": "Formato incompatible. Usa ZIP, 7z, RAR, TAR, TAR.GZ o TGZ.",
   "patches.err.checksum": "Suma de verificación del archivo no válida",
-  "patches.err.entry": "Indicador de entrada no válido",
   "patches.err.location": "Ubicación de instalación no compatible",
   "patches.err.mandatory": "Indicador de obligatoriedad no válido",
   "patches.err.missing_download": "No hay descarga verificada",

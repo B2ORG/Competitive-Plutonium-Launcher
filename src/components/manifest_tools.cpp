@@ -693,10 +693,10 @@ namespace tools
 
 		bool present(snapshot& view, const tool& project, const fs::path& root)
 		{
-			const auto files = project.own_files();
-			const auto verified = [&](const auto& f) { return observed_match(view, installed_path(view, root, f), f); };
-			const bool has_entry = std::ranges::any_of(files, &manifest::file::entry);
-			return std::ranges::any_of(files, [&](const auto& f) { return (!has_entry || f.entry) && verified(f); });
+			return std::ranges::any_of(project.own_files(), [&](const auto& f)
+			{
+				return observed_match(view, installed_path(view, root, f), f);
+			});
 		}
 
 		bool complete(snapshot& view, const tool& project, const fs::path& root)

@@ -54,14 +54,14 @@ namespace
 		throw std::runtime_error("Expected failure");
 	}
 
-	std::string file(const std::string& path, const std::string& bytes, bool entry = true,
+	std::string file(const std::string& path, const std::string& bytes, bool = true,
 		const std::string& kind = "gsc", const std::string& package = "")
 	{
 		const auto hash = utils::crc32::to_readable_string(utils::crc32::from_data(bytes.data(), bytes.size()));
 		const auto type = kind == "map_gsc" ? std::string("gsc") : kind;
 		return R"({"name":"label","types":[")" + type + R"("],"games":[],"install_type":")" + kind
 			+ R"(","package":)" + (package.empty() ? "null" : "\"" + package + "\"") + R"(,"install_name":")" + path
-			+ R"(","entry":)" + (entry ? "true" : "false") + R"(,"download_url":"https://example.org/package",)"
+			+ R"(","download_url":"https://example.org/package",)"
 			+ R"("checksums":{"crc32":")" + hash + R"(","sha256":null}})";
 	}
 
@@ -104,8 +104,10 @@ namespace
 		check(api::parse(package, "t6").front()->files.size() == 2, "multi-file release");
 		const auto filtered = utils::string::replace(b, R"("games":[])", R"("games":["t5"])");
 		check(api::parse(list(project("p", a + "," + filtered)), "t6").front()->files.size() == 1, "file game filter");
-		const auto alternatives = file("redacted.gsc", "def", false) + "," + file("pluto.gsc", "abc", false);
-		check(api::parse(list(project("p", alternatives)), "t6").front()->unavailable.has_value(), "ambiguous release");
+		const auto multi = file("first.gsc", "def") + "," + file("second.gsc", "abc");
+		const auto parsed_multi = api::parse(list(project("p", multi)), "t6").front();
+		check(!parsed_multi->unavailable && parsed_multi->files.size() == 2, "multi-file release without entry");
+		check(api::parse(list(project("p", "")), "t6").front()->unavailable.has_value(), "empty file list");
 		const auto plugin = file("ct5.dll", "test", true, "plugin");
 		const auto t5 = utils::string::replace(list(project("ct5", plugin)), "t6", "t5");
 		check(api::parse(t5, "t5").front()->files.at(0).path == "plugins/ct5.dll", "plugin mapping");

@@ -255,7 +255,6 @@
   "patches.err.unsafe_path": "Unsafe package path",
   "patches.err.archive_format": "Unsupported archive. Use ZIP, 7z, RAR, TAR, TAR.GZ or TGZ.",
   "patches.err.checksum": "Invalid file checksum",
-  "patches.err.entry": "Invalid entry flag",
   "patches.err.location": "Unsupported install location",
   "patches.err.mandatory": "Invalid mandatory flag",
   "patches.err.missing_download": "Missing verified download",
