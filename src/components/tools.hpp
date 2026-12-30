@@ -114,7 +114,7 @@ namespace tools
 		bool choose_repair = false;
 		bool filtered_assets = false;
 
-		bool can_repair() const { return (wanted || legacy_repair || choose_repair) && status == state::repair_available; }
+		bool can_repair() const { return (wanted || installed || legacy_repair || choose_repair) && status == state::repair_available; }
 
 		// A withdrawn branch may have several replacements. Show it once for the project.
 		struct retired_choice { std::string name, version; };

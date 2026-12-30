@@ -384,7 +384,15 @@ namespace utils::tool_manifest
 					{
 						throw validation_error(localization::entry::patches_err_duplicate_path);
 					}
-					entries += f.entry;
+					const bool duplicate_map_entry = f.entry && f.kind == install_kind::map_gsc
+						&& std::ranges::any_of(result.files, [&](const file& other)
+						{
+							return other.entry && other.kind == install_kind::map_gsc
+								&& same_path(f.path.filename(), other.path.filename())
+								&& f.crc32 == other.crc32 && f.sha256 == other.sha256
+								&& f.url == other.url;
+						});
+					entries += f.entry && !duplicate_map_entry;
 					result.files.push_back(f);
 				}
 			};

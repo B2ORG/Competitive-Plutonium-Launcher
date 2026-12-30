@@ -1864,6 +1864,80 @@ namespace
 		check(!fs::exists(misplaced) && utils::io::read_file(target) == "prac-new"
 			&& row().status == tools::state::ready && row().installed_version == "2",
 			"gsc to map_gsc upgrade installs in map folder and removes old scripts/zm copy");
+
+		// Same map_gsc script listed for multiple maps in one version.
+		root = sandbox / "map-gsc-multi";
+		config::info = {};
+		config::info.wanted_tools.emplace();
+		config::info.auto_patch_updates = false;
+		launcher::get()->online_ = true;
+		const auto multi_scripts = root / "storage/t6/raw/scripts/zm";
+		const auto multi_misplaced = multi_scripts / "prac.gsc";
+		const auto buried = multi_scripts / "zm_buried/prac.gsc";
+		const auto transit = multi_scripts / "zm_transit/prac.gsc";
+		const auto buried_sibling = multi_scripts / "zm_buried/keep.gsc";
+		const auto multi_files = file("prac.gsc", "multi-v1", true, "map_gsc", "zm_buried")
+			+ "," + file("prac.gsc", "multi-v1", true, "map_gsc", "zm_transit");
+		catalog = list(project("multi-prac", multi_files));
+		updates = R"({"installed":[],"unknown":[]})";
+		const auto parsed_multi = api::parse(catalog, "t6");
+		check(parsed_multi.size() == 1 && !parsed_multi[0]->unavailable && parsed_multi[0]->files.size() == 2,
+			"multi-map map_gsc version parses without ambiguity");
+
+		// 1. Single download installs both copies; neither is treated as misplaced.
+		download = "multi-v1";
+		const auto multi_dl_before = downloads;
+		tools::refresh_catalog();
+		tools::set_wanted(*row().def, true);
+		check(downloads == multi_dl_before + 1
+			&& utils::io::read_file(buried) == "multi-v1"
+			&& utils::io::read_file(transit) == "multi-v1"
+			&& row().installed && row().status == tools::state::ready && !row().can_repair(),
+			"multi-map map_gsc installs both copies from one download without false repair");
+
+		// 2. Missing either copy offers repair even when B2 reports up_to_date.
+		fs::remove(transit);
+		tools::refresh_catalog();
+		check(row().installed && row().status == tools::state::repair_available && row().can_repair(),
+			"missing second map_gsc copy offers repair");
+		tools::set_wanted(*row().def, true);
+		check(utils::io::read_file(buried) == "multi-v1" && utils::io::read_file(transit) == "multi-v1"
+			&& row().status == tools::state::ready && !row().can_repair(),
+			"repair restores missing second map_gsc copy");
+
+		// Also check missing first copy (and unmanaged profile) offers repair.
+		config::info.wanted_tools.emplace();
+		fs::remove(buried);
+		tools::refresh_catalog();
+		check(row().installed && !row().wanted && row().status == tools::state::repair_available && row().can_repair(),
+			"missing first map_gsc copy offers repair even when unmanaged");
+		tools::set_wanted(*row().def, true);
+		check(utils::io::read_file(buried) == "multi-v1" && utils::io::read_file(transit) == "multi-v1"
+			&& row().status == tools::state::ready && !row().can_repair(),
+			"repair restores missing first map_gsc copy");
+
+		// 3. Uninstall removes both copies and preserves map folders/siblings.
+		utils::io::write_file(buried_sibling, "keep");
+		tools::set_wanted(*row().def, false);
+		check(!fs::exists(buried) && !fs::exists(transit)
+			&& fs::is_directory(buried.parent_path()) && fs::is_directory(transit.parent_path())
+			&& utils::io::read_file(buried_sibling) == "keep",
+			"multi-map map_gsc uninstall removes both copies and keeps folders");
+
+		// Misplaced copy straight in scripts/zm/ relocates into both map folders offline.
+		utils::io::write_file(multi_misplaced, "multi-v1");
+		tools::refresh_catalog();
+		check(row().installed && row().can_repair() && !fs::exists(buried) && !fs::exists(transit),
+			"misplaced scripts/zm copy for multi-map map_gsc offers repair");
+		const auto multi_relocate_before = downloads;
+		launcher::get()->online_ = false;
+		tools::set_wanted(*row().def, true);
+		launcher::get()->online_ = true;
+		check(downloads == multi_relocate_before && !fs::exists(multi_misplaced)
+			&& utils::io::read_file(buried) == "multi-v1"
+			&& utils::io::read_file(transit) == "multi-v1"
+			&& row().status == tools::state::ready && !row().can_repair(),
+			"repair relocates scripts/zm copy into both map folders offline and removes misplaced copy");
 	}
 
 	void verify_client_fixture()
