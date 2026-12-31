@@ -126,23 +126,21 @@ namespace utils::manifest_archive
 	}
 
 	std::vector<member> stage_packages(const fs::path& source, const fs::path& directory,
-		const std::string& label, const std::function<bool(float)>& progress, const bool include_loose, const bool verify_only)
+		const std::string& label, const std::function<bool(float)>& progress, const bool verify_only)
 	{
 		std::vector<member> entries;
 		if (!verify_only) fs::create_directory(directory);
 		visit(source, label, [&](const std::string& name, auto write)
 		{
-			// Only numeric temporary names reach the filesystem. Keep blocked
-			// entries in the index so selection can warn about skipped extras.
+			// Only numeric temporary names reach the filesystem.
 			auto& item = entries.emplace_back(member{ name });
-			if (!include_loose && !package_asset(io::path_from_utf8(name).filename())) return;
 			if (!verify_only) item.staged = directory / std::to_string(entries.size());
 			write(item);
 		}, progress);
 		return entries;
 	}
 
-	size_t select_package(const std::vector<member>& entries, const std::vector<file>& expected,
+	void select_package(const std::vector<member>& entries, const std::vector<file>& expected,
 		const std::function<void(const file&, const fs::path&)>& stage)
 	{
 		const auto& first = expected.at(0);
@@ -151,27 +149,65 @@ namespace utils::manifest_archive
 		{
 			return validation_error(localization::format(localization::entry::patches_err_archive_member, label));
 		};
+		// Listed files in one package can share a filename in different folders.
+		// Match them by filename and checksum, preserving multiplicity for identical copies.
+		struct requirement
+		{
+			fs::path leaf;
+			const file* sample = nullptr;
+			size_t count = 0;
+		};
+		std::vector<requirement> reqs;
+		for (const auto& f : expected)
+		{
+			const auto leaf = f.path.filename();
+			const auto it = std::ranges::find_if(reqs, [&](const requirement& r)
+			{
+				return same_path(r.leaf, leaf) && r.sample->sha256 == f.sha256 && r.sample->crc32 == f.crc32;
+			});
+			if (it != reqs.end()) ++it->count;
+			else reqs.push_back({ leaf, &f, 1 });
+		}
+		const auto find_requirement = [&](const fs::path& leaf, const member& data) -> size_t
+		{
+			size_t found = reqs.size();
+			if (data.sha256.empty()) return found;
+			for (size_t r = 0; r < reqs.size(); ++r)
+			{
+				if (!same_path(reqs[r].leaf, leaf) || !verified(*reqs[r].sample, data)) continue;
+				if (found != reqs.size()) throw ambiguous();
+				found = r;
+			}
+			return found;
+		};
+
 		// Prefer a complete named package, even when other languages share an asset.
 		// Keep the full matching paths for distributions with no named package.
 		std::map<std::string, std::vector<size_t>> folders;
-		std::vector<std::vector<std::string>> matches(expected.size());
-		std::map<fs::path, size_t, path_less> required;
-		for (size_t i = 0; i < expected.size(); ++i)
-			if (!required.emplace(expected[i].path.filename(), i).second) throw ambiguous();
+		std::vector<std::vector<std::string>> matches(reqs.size());
 		for (const auto& data : entries)
 		{
 			const auto& name = data.name;
 			const auto leaf = io::path_from_utf8(name.substr(name.rfind('/') + 1));
-			const auto item = required.find(leaf);
-			if (item == required.end() || !verified(expected[item->second], data)) continue;
-			matches[item->second].push_back(name);
+			const auto req = find_requirement(leaf, data);
+			if (req == reqs.size()) continue;
+			matches[req].push_back(name);
 			const auto folder = package_folder(name, first.package);
-			if (!folder.empty()) ++folders.try_emplace(folder, expected.size()).first->second[item->second];
+			if (!folder.empty()) ++folders.try_emplace(folder, reqs.size()).first->second[req];
 		}
 		std::string selected;
 		for (const auto& [folder, counts] : folders)
 		{
-			if (!std::ranges::all_of(counts, [](size_t n) { return n == 1; })) continue;
+			bool complete_folder = true;
+			for (size_t r = 0; r < reqs.size(); ++r)
+			{
+				if (counts[r] != reqs[r].count)
+				{
+					complete_folder = false;
+					break;
+				}
+			}
+			if (!complete_folder) continue;
 			if (!selected.empty()) throw ambiguous();
 			selected = folder;
 		}
@@ -180,36 +216,32 @@ namespace utils::manifest_archive
 			// A root anchor prevents combining, for example, English/mod.ff and
 			// French/mod.iwd. An empty prefix deliberately selects the archive root.
 			std::vector<std::string> parents;
-			for (const auto& paths : matches)
+			for (size_t r = 0; r < reqs.size(); ++r)
 			{
-				if (paths.size() != 1) throw ambiguous();
-				const auto& name = paths.front();
-				asset_path(name);
-				parents.push_back(name.substr(0, name.rfind('/') + 1));
+				if (matches[r].size() != reqs[r].count) throw ambiguous();
+				for (const auto& name : matches[r])
+				{
+					asset_path(name);
+					parents.push_back(name.substr(0, name.rfind('/') + 1));
+				}
 			}
 			selected = *std::ranges::min_element(parents, {}, &std::string::size);
 			if (!std::ranges::all_of(parents, [&](const auto& dir) { return dir.starts_with(selected); }))
 				throw ambiguous();
 		}
 
-		// Reject competing copies of a required name in the selected subtree.
-		size_t skipped = 0;
-		std::vector<bool> staged(expected.size());
+		// Stage every member of the selected subtree; unmatched copies with other
+		// contents are supplemental, while extra identical copies remain ambiguous.
+		std::vector<size_t> staged(reqs.size(), 0);
 		for (const auto& data : entries)
 		{
 			const auto& name = data.name;
 			if (!name.starts_with(selected)) continue;
 			const auto relative = asset_path(name.substr(selected.size()));
 			const auto leaf = relative.filename();
-			const auto member = required.find(leaf);
-			const bool supplemental = member == required.end();
-			if (data.sha256.empty() || !package_asset(leaf))
-			{
-				if (!supplemental) throw ambiguous();
-				printf("Skipped unsafe package file: %s\n", name.c_str());
-				++skipped;
-				continue;
-			}
+			const auto req = find_requirement(leaf, data);
+			const bool supplemental = req == reqs.size();
+			if (data.sha256.empty()) throw ambiguous();
 			auto asset = first;
 			asset.path = first.package / relative;
 			asset.supplemental = supplemental;
@@ -217,14 +249,15 @@ namespace utils::manifest_archive
 			asset.sha256 = data.sha256;
 			if (!supplemental)
 			{
-				const auto index = member->second;
-				if (staged[index] || !verified(expected[index], data)) throw ambiguous();
-				staged[index] = true;
+				if (staged[req] >= reqs[req].count) throw ambiguous();
+				++staged[req];
 			}
 			stage(asset, data.staged);
 		}
-		if (std::ranges::find(staged, false) != staged.end()) throw ambiguous();
-		return skipped;
+		for (size_t r = 0; r < reqs.size(); ++r)
+		{
+			if (staged[r] != reqs[r].count) throw ambiguous();
+		}
 	}
 
 	const member& select_loose(const std::vector<member>& entries, const file& expected)

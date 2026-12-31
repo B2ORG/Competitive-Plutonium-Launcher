@@ -31,7 +31,6 @@ namespace tools::manifest_install
 	struct package_output
 	{
 		std::vector<utils::tool_manifest::file> assets;
-		std::unordered_set<std::filesystem::path> filtered;
 		std::map<std::filesystem::path, file_check, utils::tool_manifest::path_less> unchanged;
 	};
 

@@ -11,6 +11,7 @@
 #include <utils/finally.hpp>
 #include <condition_variable>
 #include <deque>
+#include <set>
 #include <thread>
 #include <utils/plutonium.hpp>
 #include <future>
@@ -37,8 +38,7 @@ namespace tools
 		{
 			std::string game, selection, project;
 			std::vector<package_asset> assets;
-			bool filtered_assets = false;
-			JS_OBJ(game, selection, project, assets, filtered_assets);
+			JS_OBJ(game, selection, project, assets);
 		};
 
 		struct replacement
@@ -177,8 +177,8 @@ namespace tools
 			std::optional<fs::file_time_type> metadata_time;
 			// Only the current scan's observations. Never persisted or reused on refresh.
 			std::map<fs::path, digests, manifest::path_less> observed;
-			// Enumerate a package's nested members at most once per scan.
-			std::map<fs::path, std::map<fs::path, fs::path, manifest::path_less>, manifest::path_less> nested;
+			// Enumerate a package's members at most once per scan, grouped by filename.
+			std::map<fs::path, std::map<fs::path, std::vector<fs::path>, manifest::path_less>, manifest::path_less> nested;
 
 			void finish_scan()
 			{
@@ -599,14 +599,22 @@ namespace tools
 			plan.remove.insert(plan.remove.end(), extra.begin(), extra.end());
 		}
 
-		// Archives can contain subdirectories. Search only the locally selected package,
-		// never follow junctions and never choose between multiple possible files.
-		fs::path canonical_path(snapshot& view, const fs::path& root, const manifest::file& f)
+		bool observed_match(snapshot& view, const fs::path& path, const manifest::file& f)
 		{
-			const auto direct = manifest::destination(root, f);
-			if (!f.packaged() || !f.archive || fs::exists(direct)) return direct;
+			// A historical release, a variant or a just-written file can be
+			// inspected several times while building one result.
+			auto [it, fresh] = view.observed.try_emplace(path);
+			if (fresh) it->second = digests::read(path, false);
+			return it->second.matches(f);
+		}
+
+		// Archives can contain subdirectories and duplicate filenames in different
+		// folders. Search only the locally selected package and never follow junctions.
+		std::span<const fs::path> package_candidates(snapshot& view, const fs::path& root, const manifest::file& f)
+		{
+			if (!f.packaged() || !f.archive) return {};
 			const auto dir = manifest::destination(root, { f.package });
-			if (!fs::is_directory(dir)) return direct;
+			if (!fs::is_directory(dir)) return {};
 			auto [index, added] = view.nested.try_emplace(dir);
 			if (added)
 			{
@@ -621,33 +629,49 @@ namespace tools
 						continue;
 					}
 					if (!it->is_regular_file()) continue;
-					auto [entry, unique] = index->second.try_emplace(path.filename(), path);
-					if (!unique) entry->second.clear();
+					index->second[path.filename()].push_back(path);
 				}
 			}
 			const auto found = index->second.find(f.path.filename());
-			return found == index->second.end() || found->second.empty() ? direct : found->second;
+			if (found == index->second.end()) return {};
+			return found->second;
+		}
+
+		fs::path canonical_path(snapshot& view, const fs::path& root, const manifest::file& f)
+		{
+			const auto direct = manifest::destination(root, f);
+			if (!f.packaged() || !f.archive) return direct;
+			const auto candidates = package_candidates(view, root, f);
+			for (const auto& path : candidates)
+			{
+				if (observed_match(view, path, f)) return path;
+			}
+			return candidates.size() == 1 ? candidates.front() : direct;
 		}
 
 		void resolve_removals(snapshot& view, const fs::path& root, manifest_install::plan& plan)
 		{
 			include_script_removals(view, plan);
-			// A declared archive member may be nested. Resolve it from the
-			// current folder even when this launcher never unpacked the archive.
+			// A declared archive member may be nested or share a filename with another
+			// member. Resolve each verified removal to a distinct path on disk.
+			std::set<fs::path, manifest::path_less> used;
+			for (const auto& f : plan.remove)
+			{
+				if (f.supplemental) used.insert(manifest::destination(root, f));
+			}
 			for (auto& f : plan.remove)
 			{
-				if (f.packaged() && f.archive && !f.supplemental)
-					f.path = canonical_path(view, root, f).lexically_relative(root);
+				if (!f.packaged() || !f.archive || f.supplemental) continue;
+				for (const auto& path : package_candidates(view, root, f))
+				{
+					if (!used.contains(path) && observed_match(view, path, f))
+					{
+						used.insert(path);
+						f.path = path.lexically_relative(root);
+						break;
+					}
+				}
 			}
-		}
-
-		bool observed_match(snapshot& view, const fs::path& path, const manifest::file& f)
-		{
-			// A historical release, a variant or a just-written file can be
-			// inspected several times while building one result.
-			auto [it, fresh] = view.observed.try_emplace(path);
-			if (fresh) it->second = digests::read(path, false);
-			return it->second.matches(f);
 		}
 
 		fs::path installed_path(snapshot& view, const fs::path& root, const manifest::file& f)
@@ -675,7 +699,7 @@ namespace tools
 					return f.packaged() && f.archive && utils::io::path_to_utf8(f.package, true) == asset.folder;
 				});
 				const auto relative = utils::io::path_from_utf8(asset.name);
-				if (base == project.files.end() || !manifest::safe_package_path(relative) || !manifest::package_asset(relative.filename())
+				if (base == project.files.end() || !manifest::safe_package_path(relative)
 					|| asset.sha256.size() != 64 || asset.sha256.find_first_not_of("0123456789abcdef") != std::string::npos)
 				{
 					printf("Skipping invalid archive metadata for %s\n", project.id.c_str());
@@ -701,8 +725,22 @@ namespace tools
 
 		bool complete(snapshot& view, const tool& project, const fs::path& root)
 		{
-			return !project.files.empty() && std::ranges::all_of(project.files, [&](const auto& f)
+			if (project.files.empty()) return false;
+			std::set<fs::path, manifest::path_less> used;
+			return std::ranges::all_of(project.files, [&](const auto& f)
 			{
+				if (f.packaged() && f.archive)
+				{
+					for (const auto& path : package_candidates(view, root, f))
+					{
+						if (!used.contains(path) && observed_match(view, path, f))
+						{
+							used.insert(path);
+							return true;
+						}
+					}
+					return false;
+				}
 				return observed_match(view, installed_path(view, root, f), f);
 			});
 		}
@@ -799,24 +837,31 @@ namespace tools
 			const auto& local = item.previous && !info.needs_choice ? *item.previous : p;
 			info.installed = std::ranges::any_of(local.own_files(), [&](const auto& f)
 			{
-				const auto path = installed_path(view, root, f);
-				if (!fs::is_regular_file(path))
+				const auto check = [&](const fs::path& path)
 				{
-					return false;
+					if (!fs::is_regular_file(path))
+					{
+						return false;
+					}
+					if (p.variant_id.empty() || observed_match(view, path, f))
+					{
+						return true;
+					}
+					// Variants can ship different bytes to the same destination.
+					return !std::ranges::any_of(view.projects, [&](const auto& other)
+					{
+						return other->game_id == p.game_id && other->id == p.id && other->variant_id != p.variant_id
+							&& std::ranges::any_of(other->own_files(), [&](const auto& candidate)
+							{
+								return manifest::same_path(candidate.path, f.path) && observed_match(view, path, candidate);
+							});
+					});
+				};
+				if (f.packaged() && f.archive)
+				{
+					return std::ranges::any_of(package_candidates(view, root, f), check);
 				}
-				if (p.variant_id.empty() || observed_match(view, path, f))
-				{
-					return true;
-				}
-				// Variants can ship different bytes to the same destination.
-				return !std::ranges::any_of(view.projects, [&](const auto& other)
-				{
-					return other->game_id == p.game_id && other->id == p.id && other->variant_id != p.variant_id
-						&& std::ranges::any_of(other->own_files(), [&](const auto& candidate)
-						{
-							return manifest::same_path(candidate.path, f.path) && observed_match(view, path, candidate);
-						});
-				});
+				return check(installed_path(view, root, f));
 			});
 			info.legacy_repair = std::ranges::any_of(p.own_files(), [&](const auto& f)
 			{
@@ -938,9 +983,25 @@ namespace tools
 					|| !std::ranges::any_of(files, &manifest::file::packaged)) return false;
 
 				std::vector<const manifest::file*> matched;
+				std::set<fs::path, manifest::path_less> used;
 				for (const auto& f : files)
 				{
-					if (observed_match(view, installed_path(view, root, f), f)) matched.push_back(&f);
+					if (f.packaged() && f.archive)
+					{
+						for (const auto& path : package_candidates(view, root, f))
+						{
+							if (!used.contains(path) && observed_match(view, path, f))
+							{
+								used.insert(path);
+								matched.push_back(&f);
+								break;
+							}
+						}
+					}
+					else if (observed_match(view, installed_path(view, root, f), f))
+					{
+						matched.push_back(&f);
+					}
 				}
 				if (matched.empty() || matched.size() == files.size()) return false;
 				const auto shares_matches = [&](const auto& candidate)
@@ -1038,7 +1099,6 @@ namespace tools
 						|| std::ranges::contains(item.aliases, old->selection_key());
 					if (old->game_id == p->game_id && (same_choice || migrated[i] == p.get()))
 					{
-						item.info.filtered_assets |= data.definitions[i].filtered_assets;
 						auto assets = recorded_assets(data.definitions[i], *old);
 						item.assets.insert(item.assets.end(), assets.begin(), assets.end());
 						item.add_alias(data.definitions[i].selection);
@@ -1215,11 +1275,18 @@ namespace tools
 				for (const auto& f : project->files)
 				{
 					if (!f.packaged()) continue;
-					const auto path = canonical_path(view, root, f);
-					enqueue(path, false, protect.contains(project->id));
-					if (!jobs.contains(path)) continue;
-					auto& paths = packages[project->id];
-					if (!std::ranges::contains(paths, path)) paths.push_back(path);
+					const auto add_package_path = [&](const fs::path& path)
+					{
+						enqueue(path, false, protect.contains(project->id));
+						if (!jobs.contains(path)) return;
+						auto& paths = packages[project->id];
+						if (!std::ranges::contains(paths, path)) paths.push_back(path);
+					};
+					if (f.archive)
+					{
+						for (const auto& path : package_candidates(view, root, f)) add_package_path(path);
+					}
+					else add_package_path(manifest::destination(root, f));
 				}
 			}
 			// Extra archive members are archive defaults, not updater inputs.
@@ -1344,7 +1411,11 @@ namespace tools
 			for (const auto& f : plan.preserve) take(manifest::destination(root, f));
 			for (const auto& f : plan.install)
 			{
-				take(canonical_path(view, root, f));
+				if (f.packaged() && f.archive)
+				{
+					for (const auto& path : package_candidates(view, root, f)) take(path);
+				}
+				else take(canonical_path(view, root, f));
 				take(manifest::destination(root, f));
 			}
 			view.nested.clear();
@@ -1422,14 +1493,6 @@ namespace tools
 			}
 		};
 
-		bool filtered_package(const tool& project, const manifest_install::package_output& extracted)
-		{
-			return std::ranges::any_of(project.files, [&](const auto& file)
-			{
-				return file.packaged() && extracted.filtered.contains(file.package);
-			});
-		}
-
 		void record_packages(metadata& data, const manifest::catalog& installing, const manifest_install::package_output& extracted)
 		{
 			for (const auto& p : installing)
@@ -1438,7 +1501,6 @@ namespace tools
 				// defaults need their original hashes to protect edits and files
 				// that predated extraction. They never identify an installation.
 				cached_definition defaults{ p->game_id, p->selection_key(), p->json };
-				defaults.filtered_assets = filtered_package(*p, extracted);
 				for (const auto& f : extracted.assets)
 				{
 					if (std::ranges::any_of(p->files, [&](const auto& member)
@@ -1450,7 +1512,7 @@ namespace tools
 							utils::io::path_to_utf8(f.path.lexically_relative(f.package), true), f.sha256 });
 					}
 				}
-				if (!defaults.assets.empty() || defaults.filtered_assets)
+				if (!defaults.assets.empty())
 					data.definitions.push_back(std::move(defaults));
 			}
 		}
@@ -1745,7 +1807,6 @@ namespace tools
 							item.info.status = state::ready;
 						}
 						item.info.retired.clear();
-						item.info.filtered_assets = filtered_package(*item.info.def, extracted);
 						item.info.installed_affects_launch = false;
 						item.previous.reset();
 					}
@@ -1942,8 +2003,23 @@ namespace tools
 				const bool checking = clicked && old != previous.end() && old->info.status == state::loading;
 				const auto present_on_disk = [&]
 				{
+					std::set<fs::path, manifest::path_less> used;
 					return std::ranges::all_of(p->files, [&](const auto& f)
-						{ return fs::is_regular_file(canonical_path(part, root, f)); });
+					{
+						if (f.packaged() && f.archive)
+						{
+							for (const auto& path : package_candidates(part, root, f))
+							{
+								if (!used.contains(path) && fs::is_regular_file(path))
+								{
+									used.insert(path);
+									return true;
+								}
+							}
+							return false;
+						}
+						return fs::is_regular_file(manifest::destination(root, f));
+					});
 				};
 				const bool unchanged = old != previous.end() && (old->info.status == state::ready || waiting)
 					&& old->info.wanted == wanted && (wanted ? old->info.installed && (waiting || present_on_disk()) : !old->managed);

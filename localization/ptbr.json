@@ -191,7 +191,6 @@
   "patches.choose_update": "Escolha uma variante para concluir a atualização.",
   "patches.variant_update_to": "Atualizar {} para {}",
   "patches.delisted": "Removido do catálogo",
-  "patches.skipped_files": "Arquivos perigosos foram ignorados. Veja os detalhes no console do inicializador.",
   "patches.missing_dependency": "Download ou dependência indisponível",
   "patches.keep_current": "Manter {} e excluir a variante removida.",
   "patches.select_current": "Escolha {} para concluir a atualização.",

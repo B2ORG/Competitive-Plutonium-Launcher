@@ -191,7 +191,6 @@
   "patches.choose_update": "Choisissez une variante pour terminer la mise à jour.",
   "patches.variant_update_to": "Mettre à jour {} vers {}",
   "patches.delisted": "Retiré du catalogue",
-  "patches.skipped_files": "Fichiers dangereux ignorés. Consultez la console du lanceur pour plus de détails.",
   "patches.missing_dependency": "Téléchargement ou dépendance indisponible",
   "patches.keep_current": "Conserver {} et supprimer la variante retirée.",
   "patches.select_current": "Choisissez {} pour terminer la mise à jour.",

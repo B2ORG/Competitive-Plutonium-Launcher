@@ -44,24 +44,6 @@ namespace utils::tool_manifest
 		return safe_name(leaf.starts_with('.') ? leaf.substr(1) : leaf);
 	}
 
-	// Only inside the selected mod/map folder. Mods may use their own data
-	// formats, but must not supply native programs, shell scripts or shortcuts.
-	bool package_asset(const std::filesystem::path& filename)
-	{
-		static const std::unordered_set<std::string> blocked{
-			".exe", ".dll", ".com", ".scr", ".cpl", ".sys", ".drv", ".ocx", ".asi", ".pif", ".efi",
-			".msi", ".msp", ".mst", ".appx", ".msix", ".appxbundle", ".msixbundle", ".appinstaller",
-			".bat", ".cmd", ".ps1", ".psm1", ".psd1", ".ps1xml", ".psc1", ".ps2", ".sh", ".py", ".pyw",
-			".vbs", ".vbe", ".vb", ".js", ".jse", ".ws", ".wsf", ".wsh", ".wsc", ".hta", ".jar",
-			".lnk", ".url", ".website", ".scf", ".library-ms", ".search-ms", ".searchconnector-ms",
-			".inf", ".reg", ".msc", ".chm", ".hlp", ".sct", ".gadget", ".application", ".settingcontent-ms",
-			".diagcab", ".xll", ".ins", ".isp", ".shb", ".shs", ".msh", ".mshxml", ".vsmacros", ".xbap"
-		};
-		const auto name = string::to_lower(io::path_to_utf8(filename));
-		const auto dot = name.rfind('.');
-		return (dot == name.npos || !blocked.contains(name.substr(dot))) && name != "desktop.ini" && name != "autorun.inf";
-	}
-
 	std::string validation_message::text() const
 	{
 		return field.empty() ? std::string(localization::get(key)) : localization::format(key, field);
@@ -220,8 +202,6 @@ namespace utils::tool_manifest
 				break;
 			case install_kind::mod:
 			case install_kind::usermap:
-				if (!package_asset(filename))
-					throw validation_error(localization::entry::patches_err_location);
 				result.package = storage / (result.kind == install_kind::mod ? "mods" : "usermaps") / io::path_from_utf8(package);
 				result.path = result.package / filename;
 				break;
@@ -372,7 +352,8 @@ namespace utils::tool_manifest
 					}
 					if (std::ranges::any_of(result.files, [&](const file& other)
 					{
-						return same_path(f.path, other.path);
+						return same_path(f.path, other.path)
+							&& !(f.packaged() && f.archive && other.packaged() && other.archive);
 					}))
 					{
 						throw validation_error(localization::entry::patches_err_duplicate_path);

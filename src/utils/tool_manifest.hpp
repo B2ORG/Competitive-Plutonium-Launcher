@@ -12,7 +12,6 @@ namespace utils::tool_manifest
 
 	enum class install_kind { gsc, map_gsc, plugin, mod, usermap };
 	bool safe_name(const std::string& name);
-	bool package_asset(const std::filesystem::path& filename);
 	bool safe_package_path(const std::filesystem::path& relative);
 
 	struct file

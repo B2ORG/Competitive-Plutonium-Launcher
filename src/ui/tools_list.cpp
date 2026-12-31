@@ -427,12 +427,6 @@ namespace tools_list
 					version = localization::c_str(entry::patches_multiple);
 					warning = true;
 				}
-				if (std::ranges::any_of(row, [](const auto& choice) { return choice.installed && choice.filtered_assets; }))
-				{
-					if (!description.empty()) description += " ";
-					description += localization::c_str(entry::patches_skipped_files);
-					warning = true;
-				}
 				if (std::ranges::any_of(row, [](const auto& choice) { return choice.status == tools::state::loading; }))
 				{
 					status = localization::get(entry::tools_list_checking);

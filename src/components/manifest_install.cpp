@@ -200,7 +200,7 @@ namespace tools::manifest_install
 				return source;
 			}
 
-			const auto& unpack(const file& first, const fs::path& source, bool loose, bool verify_only)
+			const auto& unpack(const file& first, const fs::path& source, bool verify_only)
 			{
 				auto [it, inserted] = archives.try_emplace(first.url);
 				if (inserted)
@@ -209,13 +209,13 @@ namespace tools::manifest_install
 					const auto status = localization::format(localization::entry::tools_status_extracting, label);
 					it->second = utils::manifest_archive::stage_packages(source,
 						staging / std::format("archive-{}", ++next_archive), label,
-						[&](float fraction) { return progress(status, fraction); }, loose, verify_only);
+						[&](float fraction) { return progress(status, fraction); }, verify_only);
 				}
 				return it->second;
 			}
 
 			void packages(const std::vector<file>& requested, std::vector<file>& expanded,
-				std::map<fs::path, fs::path, path_less>& staged, const bool prefetch, package_output* output = nullptr)
+				std::map<fs::path, fs::path, path_less>& staged, const bool prefetch)
 			{
 				// One archive may supply multiple packages and loose scripts. Validate
 				// all package selections before accepting an existing local download.
@@ -248,21 +248,19 @@ namespace tools::manifest_install
 						throw std::runtime_error(localization::format(localization::entry::patches_err_offline_copy, utils::io::path_to_utf8(first.package.filename())));
 
 					std::vector<std::pair<file, fs::path>> selected;
-					std::unordered_set<fs::path> filtered;
 					for (;;)
 					{
 						const auto& source = local ? cached : fetch(first);
 						try
 						{
-							const auto& entries = unpack(first, source, mixed, prefetch && !mixed);
+							const auto& entries = unpack(first, source, prefetch && !mixed);
 							if (progress.cancelled()) return;
 							for (const auto& [path, items] : packages)
 							{
-								const auto skipped = utils::manifest_archive::select_package(entries, items, [&](const file& asset, const fs::path& temp)
+								utils::manifest_archive::select_package(entries, items, [&](const file& asset, const fs::path& temp)
 								{
 									if (!prefetch) selected.emplace_back(asset, temp);
 								});
-								if (skipped) filtered.insert(path);
 							}
 							if (mixed)
 								for (const auto& item : expanded)
@@ -278,7 +276,6 @@ namespace tools::manifest_install
 							// Stale, damaged or missing a required variant. Retry once online.
 							local = false;
 							archives.erase(url);
-							filtered.clear();
 							selected.clear();
 							continue;
 						}
@@ -294,7 +291,6 @@ namespace tools::manifest_install
 						}
 						break;
 					}
-					if (output) output->filtered.merge(filtered);
 					for (auto& [asset, temp] : selected)
 					{
 						if (progress.cancelled()) return;
@@ -332,7 +328,7 @@ namespace tools::manifest_install
 				}
 				if (item.archive)
 				{
-					const auto& entries = archives.contains(item.url) ? archives.at(item.url) : unpack(item, fetch(item), true, false);
+					const auto& entries = archives.contains(item.url) ? archives.at(item.url) : unpack(item, fetch(item), false);
 					if (progress.cancelled()) return;
 					fs::copy_file(utils::manifest_archive::select_loose(entries, item).staged, target);
 				}
@@ -560,7 +556,7 @@ namespace tools::manifest_install
 		download_set sources{ staging, cache, online, progress };
 		std::vector<file> expanded;
 		std::map<fs::path, fs::path, path_less> staged;
-		sources.packages(changes.install, expanded, staged, false, output);
+		sources.packages(changes.install, expanded, staged, false);
 		if (progress.cancelled()) return;
 		std::vector<change> pending;
 		std::map<fs::path, size_t, path_less> positions;

@@ -20,10 +20,8 @@ namespace utils::manifest_archive
 
 	// Decode once even when a solid archive contains multiple packages.
 	std::vector<member> stage_packages(const std::filesystem::path& source, const std::filesystem::path& directory,
-		const std::string& label, const std::function<bool(float)>& progress,
-		bool include_loose = false, bool verify_only = false);
-	// Returns the number of unsafe extra files omitted from this package.
-	size_t select_package(const std::vector<member>& entries, const std::vector<tool_manifest::file>& expected,
+		const std::string& label, const std::function<bool(float)>& progress, bool verify_only = false);
+	void select_package(const std::vector<member>& entries, const std::vector<tool_manifest::file>& expected,
 		const std::function<void(const tool_manifest::file&, const std::filesystem::path&)>& stage);
 	const member& select_loose(const std::vector<member>& entries, const tool_manifest::file& expected);
 }

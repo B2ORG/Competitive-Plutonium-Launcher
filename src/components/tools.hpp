@@ -112,7 +112,6 @@ namespace tools
 		bool needs_choice = false;
 		bool legacy_repair = false;
 		bool choose_repair = false;
-		bool filtered_assets = false;
 
 		bool can_repair() const { return (wanted || installed || legacy_repair || choose_repair) && status == state::repair_available; }
 

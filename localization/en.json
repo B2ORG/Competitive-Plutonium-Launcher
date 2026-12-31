@@ -191,7 +191,6 @@
   "patches.choose_update": "Choose a variant to finish updating.",
   "patches.variant_update_to": "Update {} to {}",
   "patches.delisted": "No longer offered",
-  "patches.skipped_files": "Skipped unsafe files. See the launcher console for details.",
   "patches.missing_dependency": "Download or dependency unavailable",
   "patches.keep_current": "Keep {} and remove the retired variant.",
   "patches.select_current": "Choose {} to finish updating.",

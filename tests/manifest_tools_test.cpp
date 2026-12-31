@@ -994,10 +994,8 @@ namespace
 			check(parse(file(name, "f"))->unavailable.has_value(), "unsupported raw file or path");
 		check(parse(file("x.gsc", "f", true, "raw"))->unavailable.has_value(), "no general raw placement");
 		check(parse(file("f.dll", "f", true, "plugin", "folder"))->unavailable.has_value(), "no folder override");
-		for (const auto* name : { "f.dll", "bad.ExE", "run.cmd", "run.ps1", "run.lnk", "desktop.ini" })
-			check(parse(file(name, "f", true, "mod", "zm_x"))->unavailable.has_value(), "no Windows programs or shell assets");
-		for (const auto* name : { "mod.json", "file.customdata" })
-			check(!parse(file(name, "f", true, "mod", "zm_x"))->unavailable, "listed custom data is supported");
+		for (const auto* name : { "run.bat", "f.dll", "mod.json", "file.customdata" })
+			check(!parse(file(name, "f", true, "mod", "zm_x"))->unavailable, "listed package files of any safe type are supported");
 		for (const auto* folder : { "", ".", "..", "aux", "other/zm_x", "C:", "zm_x.", "zm_x " })
 			check(parse(file("mod.ff", "f", true, "mod", folder))->unavailable.has_value(), "unsafe mod identifier");
 		const auto gsc = file("patch.gsc", "f");
@@ -1142,7 +1140,7 @@ namespace
 		tools::set_wanted(*tools::get_tools("t6").at(0).def, true);
 		check(downloads == before + 1 && utils::io::read_file(mod / "mod.ff") == "master"
 			&& utils::io::read_file(mod / "data/bonus.iwd") == "extra" && utils::io::read_file(map / "assets/zm_x.ipak") == "map"
-			&& fs::exists(map / "sound.sabl") && !fs::exists(mod / "other.ff") && !fs::exists(mod / "inject.dll")
+			&& fs::exists(map / "sound.sabl") && !fs::exists(mod / "other.ff") && fs::exists(mod / "inject.dll")
 			&& !fs::exists(base / "raw"), "one download, separate selected package trees, no leaked files");
 		tools::refresh_catalog();
 		check(last_update_request.contains("storage/t6/mods/zm_x/mod.ff")
@@ -1458,7 +1456,7 @@ namespace
 			package_zip({ {"en/mod.ff", "en1"}, {"es/mod.iwd", "shared"} }),
 			package_zip({ {"mod.ff", "en1"}, {"other/mod.ff", "en1"}, {"mod.iwd", "shared"} }),
 			package_zip({ {"mod.ff", "en1"}, {"mod.iwd", "shared"}, {"../escape.txt", "oops"} }),
-			package_zip({ {"mod.ff", "en1"}, {"mod.iwd", "shared"}, {"other/mod.ff", "es1"} }) })
+			package_zip({ {"mod.ff", "wrong"}, {"mod.iwd", "shared"} }) })
 		{
 			download = bad;
 			rejects([&] { tools::manifest_install::apply(plan, root, sandbox / "bad-layout", true, progress, [] {}); });
@@ -1470,8 +1468,8 @@ namespace
 			&& utils::io::read_file(json) == "en1" && utils::io::read_file(extra) == "en1"
 			&& utils::io::read_file(loadout.parent_path() / ".example.loadout") == "sample"
 			&& fs::file_size(loadout.parent_path() / "empty.loadout") == 0
-			&& rows()[0].filtered_assets && !fs::exists(mod / "evil.CMD") && !fs::exists(mod / "evil.lnk")
-			&& !fs::exists(mod / "evil.dll"), "full package data and warning for unsafe extras");
+			&& utils::io::read_file(mod / "evil.CMD") == "unsafe" && utils::io::read_file(mod / "evil.lnk") == "unsafe"
+			&& utils::io::read_file(mod / "evil.dll") == "unsafe", "full package data installed as shipped");
 		utils::io::write_file(loadout, "player");
 		download = archive("MyMod-1.0/", "es1");
 		tools::set_wanted(*rows()[1].def, true);
@@ -1772,6 +1770,215 @@ namespace
 		rejects([&] { tools::manifest_install::apply(plan, rollback, sandbox / "repair-cache", true, progress, [] {}); });
 		check(utils::io::read_file(rollback / relative) == "edited after scan"
 			&& !fs::exists(rollback / target.lexically_relative(root)), "repair cannot move a file edited after scanning");
+	}
+
+	void duplicate_package_name_and_asset_type_tests()
+	{
+		// Parser: allow duplicate package/name for packaged archives, keep rejecting direct duplicates and wrong loose types.
+		const auto direct_dup = project("direct", file("README.md", "a", true, "mod", "zm_dup") + ","
+			+ file("README.md", "b", true, "mod", "zm_dup"));
+		check(api::parse(list(direct_dup), "t6").front()->unavailable.has_value(),
+			"direct non-archive mod rejects duplicate package/name");
+		const auto archive_dup = utils::string::replace(direct_dup, R"("archive":false)", R"("archive":true)");
+		const auto parsed_dup = api::parse(list(archive_dup), "t6").front();
+		check(!parsed_dup->unavailable && parsed_dup->files.size() == 2,
+			"packaged archive allows duplicate package/name with different contents");
+		const auto archive_same = utils::string::replace(project("same",
+			file("README.md", "same", true, "mod", "zm_dup") + ","
+			+ file("README.md", "same", true, "mod", "zm_dup")), R"("archive":false)", R"("archive":true)");
+		const auto parsed_same = api::parse(list(archive_same), "t6").front();
+		check(!parsed_same->unavailable && parsed_same->files.size() == 2,
+			"packaged archive preserves multiplicity for identical duplicate-name files");
+		check(api::parse(list(project("badgsc", file("run.bat", "echo", true, "gsc"))), "t6").front()->unavailable.has_value()
+			&& api::parse(list(project("badmap", file("run.bat", "echo", true, "map_gsc", "zm_tomb"))), "t6").front()->unavailable.has_value()
+			&& api::parse(list(project("badplug", file("run.bat", "echo", true, "plugin"))), "t6").front()->unavailable.has_value(),
+			"loose gsc, map_gsc and plugin still enforce file extensions");
+
+		root = sandbox / "dup-package";
+		config::info = {};
+		config::info.wanted_tools.emplace();
+		launcher::get()->online_ = true;
+		updates = R"({"installed":[],"unknown":[]})";
+		catalog = list("");
+
+		const auto t5_mod = [](const std::string& id, const std::string& files, const std::string& version = "1")
+		{
+			auto data = utils::string::replace(project(id, files, "", version), R"("games":["t6"])", R"("games":["t5"])");
+			return utils::string::replace(data, R"("archive":false)", R"("archive":true)");
+		};
+		const auto rows = [] { return tools::get_tools("t5"); };
+
+		// 1. Two listed files with the same name and different contents in different folders.
+		const auto mod_dir = root / "storage/t5/mods/Strat_Tester";
+		const auto ff_v1 = file("mod.ff", "ff-v1", true, "mod", "Strat_Tester");
+		const auto gsc_root = file("_zombiemode.gsc", "gsc-root", true, "mod", "Strat_Tester");
+		const auto gsc_sub = file("_zombiemode.gsc", "gsc-sub", true, "mod", "Strat_Tester");
+		const auto readme_root = file("README.md", "readme-root-v1", true, "mod", "Strat_Tester");
+		const auto readme_sub = file("README.md", "readme-sub-v1", true, "mod", "Strat_Tester");
+		const auto v1 = t5_mod("strat", ff_v1 + "," + gsc_root + "," + gsc_sub + "," + readme_root + "," + readme_sub, "1");
+		t5_catalog = list(v1);
+		tools::refresh_catalog();
+		download = package_zip({
+			{"Strat_Tester/mod.ff", "ff-v1"},
+			{"Strat_Tester/maps/_zombiemode.gsc", "gsc-root"},
+			{"Strat_Tester/Strat_Tester_common_zombie_patch/maps/_zombiemode.gsc", "gsc-sub"},
+			{"Strat_Tester/README.md", "readme-root-v1"},
+			{"Strat_Tester/docs/README.md", "readme-sub-v1"}
+		});
+		tools::set_wanted(*rows().at(0).def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(mod_dir / "mod.ff") == "ff-v1"
+			&& utils::io::read_file(mod_dir / "maps/_zombiemode.gsc") == "gsc-root"
+			&& utils::io::read_file(mod_dir / "Strat_Tester_common_zombie_patch/maps/_zombiemode.gsc") == "gsc-sub"
+			&& utils::io::read_file(mod_dir / "README.md") == "readme-root-v1"
+			&& utils::io::read_file(mod_dir / "docs/README.md") == "readme-sub-v1",
+			"install duplicate-name files with different contents to their real paths");
+
+		// Edit one nested duplicate-name file -> repair restores only that copy.
+		utils::io::write_file(mod_dir / "docs/README.md", "edited-sub");
+		tools::refresh_catalog();
+		check(rows()[0].installed && rows()[0].status == tools::state::repair_available && rows()[0].can_repair(),
+			"editing one duplicate-name file makes package incomplete");
+		tools::set_wanted(*rows()[0].def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(mod_dir / "README.md") == "readme-root-v1"
+			&& utils::io::read_file(mod_dir / "docs/README.md") == "readme-sub-v1",
+			"repair restores edited nested duplicate-name file at its real path");
+
+		// Update: replace root README, remove docs/README, keep both _zombiemode.gsc.
+		const auto readme_root_v2 = file("README.md", "readme-root-v2", true, "mod", "Strat_Tester");
+		const auto v2 = t5_mod("strat", ff_v1 + "," + gsc_root + "," + gsc_sub + "," + readme_root_v2, "2");
+		t5_catalog = list(v2);
+		updates = R"({"installed":[)" + update_to(v1, v2, readme_sub) + R"(],"unknown":[]})";
+		tools::refresh_catalog();
+		check(rows()[0].installed && rows()[0].outdated(), "update check recognizes duplicate-name package");
+		download = package_zip({
+			{"Strat_Tester/mod.ff", "ff-v1"},
+			{"Strat_Tester/maps/_zombiemode.gsc", "gsc-root"},
+			{"Strat_Tester/Strat_Tester_common_zombie_patch/maps/_zombiemode.gsc", "gsc-sub"},
+			{"Strat_Tester/README.md", "readme-root-v2"}
+		});
+		tools::set_wanted(*rows()[0].def, true);
+		updates = R"({"installed":[],"unknown":[]})";
+		tools::refresh_catalog();
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(mod_dir / "README.md") == "readme-root-v2"
+			&& !fs::exists(mod_dir / "docs/README.md") && !fs::exists(mod_dir / "docs")
+			&& utils::io::read_file(mod_dir / "maps/_zombiemode.gsc") == "gsc-root"
+			&& utils::io::read_file(mod_dir / "Strat_Tester_common_zombie_patch/maps/_zombiemode.gsc") == "gsc-sub",
+			"update replaces changed duplicate-name file and removes retired copy");
+
+		// Uninstall removes all remaining listed copies and prunes empty folders.
+		tools::set_wanted(*rows()[0].def, false);
+		check(!fs::exists(mod_dir), "uninstall removes duplicate-name files and prunes package folder");
+
+		// 2. Two listed files with the same name and same contents.
+		const auto same_gsc = file("_zombiemode.gsc", "same-gsc", true, "mod", "Same_Mod");
+		const auto same_mod_dir = root / "storage/t5/mods/Same_Mod";
+		t5_catalog = list(t5_mod("same_mod", same_gsc + "," + same_gsc, "1"));
+		tools::refresh_catalog();
+		download = package_zip({
+			{"Same_Mod/maps/_zombiemode.gsc", "same-gsc"},
+			{"Same_Mod/patch/maps/_zombiemode.gsc", "same-gsc"}
+		});
+		tools::set_wanted(*rows().at(0).def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(same_mod_dir / "maps/_zombiemode.gsc") == "same-gsc"
+			&& utils::io::read_file(same_mod_dir / "patch/maps/_zombiemode.gsc") == "same-gsc",
+			"install both identical-content copies from one archive");
+		fs::remove(same_mod_dir / "patch/maps/_zombiemode.gsc");
+		tools::refresh_catalog();
+		check(rows()[0].installed && rows()[0].status == tools::state::repair_available && rows()[0].can_repair(),
+			"missing one of two identical-content copies marks package incomplete and offers repair");
+		tools::set_wanted(*rows()[0].def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(same_mod_dir / "patch/maps/_zombiemode.gsc") == "same-gsc",
+			"repair restores missing identical-content copy");
+		tools::set_wanted(*rows()[0].def, false);
+		check(!fs::exists(same_mod_dir), "uninstall removes both identical-content copies");
+
+		// 3. One listed copy + one unlisted config copy + one unlisted empty copy with the same name.
+		const auto cfg_listed = file("config.cfg", "listed-cfg", true, "mod", "Cfg_Mod");
+		const auto cfg_dir = root / "storage/t5/mods/Cfg_Mod";
+		t5_catalog = list(t5_mod("cfg_mod", cfg_listed, "1"));
+		tools::refresh_catalog();
+		download = package_zip({
+			{"Cfg_Mod/config.cfg", "default-cfg"},
+			{"Cfg_Mod/sub/config.cfg", "listed-cfg"},
+			{"Cfg_Mod/empty/config.cfg", ""}
+		});
+		tools::set_wanted(*rows().at(0).def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(cfg_dir / "config.cfg") == "default-cfg"
+			&& utils::io::read_file(cfg_dir / "sub/config.cfg") == "listed-cfg"
+			&& fs::file_size(cfg_dir / "empty/config.cfg") == 0,
+			"listed copy matched by checksum while unlisted and empty copies install as supplemental");
+		utils::io::write_file(cfg_dir / "config.cfg", "player-cfg");
+		tools::refresh_catalog();
+		check(rows()[0].installed && rows()[0].status == tools::state::ready,
+			"editing unlisted copy with same name does not mark package incomplete");
+		utils::io::write_file(cfg_dir / "sub/config.cfg", "broken-listed");
+		tools::refresh_catalog();
+		check(rows()[0].status == tools::state::repair_available && rows()[0].can_repair(),
+			"editing listed copy offers repair even when unlisted copy exists at root");
+		tools::set_wanted(*rows()[0].def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(cfg_dir / "sub/config.cfg") == "listed-cfg"
+			&& utils::io::read_file(cfg_dir / "config.cfg") == "player-cfg",
+			"repair restores listed copy and protects player edits to unlisted same-name copy");
+		tools::set_wanted(*rows()[0].def, false);
+		check(!fs::exists(cfg_dir / "sub/config.cfg") && !fs::exists(cfg_dir / "empty/config.cfg")
+			&& utils::io::read_file(cfg_dir / "config.cfg") == "player-cfg",
+			"uninstall removes listed and unchanged empty copies while preserving edited unlisted copy");
+
+		// 4. Mod with listed and unlisted .bat files (T5 Strat Tester v2.4 shape).
+		const auto bat_dir = root / "storage/t5/mods/Strat_24";
+		const auto bat_mod = t5_mod("strat24",
+			file("mod.ff", "ff-24", true, "mod", "Strat_24") + ","
+			+ file("mod.json", "{\"name\":\"Strat\"}", true, "mod", "Strat_24") + ","
+			+ file("start.bat", "@echo off\r\n", true, "mod", "Strat_24"), "2.4");
+		t5_catalog = list(bat_mod);
+		tools::refresh_catalog();
+		// Path escape is still refused even for .bat files.
+		const tools::manifest_install::plan escape_plan{ {}, rows().at(0).def->files };
+		download = package_zip({
+			{"mod.ff", "ff-24"},
+			{"mod.json", "{\"name\":\"Strat\"}"},
+			{"start.bat", "@echo off\r\n"},
+			{"../escape.bat", "nope"}
+		});
+		rejects([&] { tools::manifest_install::apply(escape_plan, root, sandbox / "bat-escape", true, progress, [] {}); });
+		check(!fs::exists(bat_dir / "start.bat") && !fs::exists(bat_dir.parent_path() / "escape.bat"),
+			"path escape outside package folder is still refused");
+
+		download = package_zip({
+			{"Strat_24/mod.ff", "ff-24"},
+			{"Strat_24/mod.json", "{\"name\":\"Strat\"}"},
+			{"Strat_24/start.bat", "@echo off\r\n"},
+			{"Strat_24/helper.bat", "echo helper\r\n"}
+		});
+		tools::set_wanted(*rows().at(0).def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(bat_dir / "mod.ff") == "ff-24"
+			&& utils::io::read_file(bat_dir / "mod.json") == "{\"name\":\"Strat\"}"
+			&& utils::io::read_file(bat_dir / "start.bat") == "@echo off\r\n"
+			&& utils::io::read_file(bat_dir / "helper.bat") == "echo helper\r\n",
+			"mod installs listed and unlisted .bat files as shipped");
+		utils::io::write_file(bat_dir / "helper.bat", "echo custom\r\n");
+		fs::remove(bat_dir / "start.bat");
+		tools::refresh_catalog();
+		check(rows()[0].installed && rows()[0].status == tools::state::repair_available && rows()[0].can_repair(),
+			"missing listed .bat marks mod incomplete and offers repair");
+		tools::set_wanted(*rows()[0].def, true);
+		check(rows()[0].installed && rows()[0].status == tools::state::ready
+			&& utils::io::read_file(bat_dir / "start.bat") == "@echo off\r\n"
+			&& utils::io::read_file(bat_dir / "helper.bat") == "echo custom\r\n",
+			"repair restores missing listed .bat and preserves edited unlisted .bat");
+		tools::set_wanted(*rows()[0].def, false);
+		check(!fs::exists(bat_dir / "mod.ff") && !fs::exists(bat_dir / "mod.json") && !fs::exists(bat_dir / "start.bat")
+			&& utils::io::read_file(bat_dir / "helper.bat") == "echo custom\r\n",
+			"uninstall removes listed .bat and preserves edited unlisted .bat");
+		t5_catalog.clear();
 	}
 
 	void map_gsc_tests()
@@ -2719,6 +2926,7 @@ int main()
 		script_to_mod_tests();
 		legacy_script_tests();
 		legacy_repair_tests();
+		duplicate_package_name_and_asset_type_tests();
 		map_gsc_tests();
 		puts("Manifest tests passed");
 		return 0;
