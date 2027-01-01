@@ -242,6 +242,7 @@ namespace utils::steam
 			static const std::regex account(
 				R"vdf("(\d{17})"\s*\{((?:\s|"(?:[^"\\]|\\.)*")*)\})vdf");
 			static const std::regex recent(R"vdf("MostRecent"\s*"1")vdf", std::regex::icase);
+			static const std::regex automatic(R"vdf("AutoLogin"\s*"1")vdf", std::regex::icase);
 			static const std::regex account_name(R"vdf("AccountName"\s*"([^"]*)")vdf", std::regex::icase);
 			std::filesystem::path remembered;
 			for (auto it = std::sregex_iterator(users.begin(), users.end(), account);
@@ -259,19 +260,26 @@ namespace utils::steam
 				{
 					remembered = path;
 				}
+				// Steam can leave out MostRecent and only mark the account it signs in to when only a single account is marked for autologin
+				else if (remembered.empty() && std::regex_search(properties, automatic))
+				{
+					remembered = path;
+				}
 			}
 			if (!remembered.empty())
 			{
 				return remembered;
 			}
 
-			// A single local profile is unambiguous even when loginusers.vdf is absent.
+			// A single local profile is unambiguous even when loginusers.vdf is absent
 			std::filesystem::path only;
 			if (std::filesystem::is_directory(userdata))
 			{
 				for (const auto& entry : std::filesystem::directory_iterator(userdata))
 				{
-					if (entry.is_directory() && string::is_numeric(entry.path().filename().string()))
+					// Steam's "0" folder doesn't belong to an account
+					const auto id = entry.path().filename().string();
+					if (entry.is_directory() && string::is_numeric(id) && id != "0")
 					{
 						if (!only.empty())
 						{
@@ -487,15 +495,18 @@ namespace utils::steam
 		{
 			return steam;
 		}
-		const auto home = environment(L"HOME");
+		// Launchers such as Heroic leave the variable above empty, and Wine doesn't pass HOME on.
+		const auto home = wine_home();
 		if (!home.empty())
 		{
-			for (const auto suffix : { "/.steam/root", "/.local/share/Steam",
-				"/.var/app/com.valvesoftware.Steam/.local/share/Steam",
-				"/.var/app/com.valvesoftware.Steam/data/Steam" })
+			for (const auto suffix : { ".steam/root", ".local/share/Steam",
+				".var/app/com.valvesoftware.Steam/.local/share/Steam",
+				".var/app/com.valvesoftware.Steam/data/Steam" })
 			{
-				const auto candidate = from_unix_path(home + suffix);
-				if (!candidate.empty() && std::filesystem::is_directory(candidate / "config"))
+				// The home can be a \\?\ path, where only backslashes separate folders.
+				const auto candidate = (home / suffix).make_preferred();
+				std::error_code error;
+				if (std::filesystem::is_directory(candidate / "config", error))
 				{
 					return candidate;
 				}
