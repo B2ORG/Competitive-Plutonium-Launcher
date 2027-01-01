@@ -13,9 +13,9 @@ namespace utils::io
 		};
 
 		// `what` names the locked data in error messages, e.g. "the profile store".
-		// While another process holds the lock, `waiting` is called every 250 ms; returning false gives up.
+		// While another process holds the lock, `waiting` is called every 250 ms by default; returning false gives up.
 		file_lock(const std::filesystem::path& path, std::string_view what,
-			const std::function<bool()>& waiting = {});
+			const std::function<bool()>& waiting = {}, unsigned poll_ms = 250);
 		~file_lock();
 
 		file_lock(const file_lock&) = delete;
@@ -27,6 +27,7 @@ namespace utils::io
 
 	bool remove_file(const std::filesystem::path& file);
 	bool move_file(const std::filesystem::path& src, const std::filesystem::path& target);
+	bool write_stream_atomically(const std::filesystem::path& path, const std::function<void(std::ostream&)>& write);
 	bool write_file_atomically(const std::filesystem::path& path, const std::string& data);
 	bool file_exists(const std::string& file);
 	bool write_file(const std::string& file, const std::string& data, bool append = false);

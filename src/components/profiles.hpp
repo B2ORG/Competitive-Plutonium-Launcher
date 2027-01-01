@@ -38,7 +38,7 @@ namespace profiles
 	void read_shortcut_settings(const std::function<void(const index&,
 		const std::vector<std::optional<config::user_config>>&)>& sync);
 	// Settings of every profile, the active one included. Throws when one can't be read.
-	std::vector<config::user_config> read_all_settings();
+	std::vector<config::user_config> read_all_settings(bool wait = true);
 	config::user_config load_for_launch(unsigned int id);
 	std::string save_detected_game_folder(unsigned int id, const std::string& game_id, const std::string& folder);
 	unsigned int create(std::string name);

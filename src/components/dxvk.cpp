@@ -4,6 +4,10 @@
 
 #include "localization.hpp"
 #include "profiles.hpp"
+#include "updater.hpp"
+#ifdef CPL_MANIFEST_TOOLS
+#include "tools.hpp"
+#endif
 #include "ui/overlay.hpp"
 #include <utils/finally.hpp>
 #include <utils/http.hpp>
@@ -61,7 +65,7 @@ namespace dxvk
 			const overlay::progress& progress)
 		{
 			const auto deadline = std::chrono::steady_clock::now() + 60s;
-			auto body = utils::http::http_get(url, [&](const size_t now, const size_t total)
+			auto body = utils::http::http_get(url, [&](const uint64_t now, const uint64_t total)
 			{
 				return now <= limit && total <= limit && std::chrono::steady_clock::now() < deadline
 					&& progress(label, total ? static_cast<float>(now) / static_cast<float>(total) : -1.0f);
@@ -1078,6 +1082,9 @@ namespace dxvk
 			return;
 		}
 
+#ifdef CPL_MANIFEST_TOOLS
+		if (tools::game_running()) return;
+#endif
 		// copies, the UI can keep editing the config while this runs
 		std::vector<config::game_settings> games;
 		for (const auto& id : queued)
@@ -1086,14 +1093,22 @@ namespace dxvk
 		}
 
 		const auto visible = queued_visible;
+#ifdef CPL_MANIFEST_TOOLS
+		// During an outage keep the installed DLL. Explicit settings changes can still retry.
+		const auto online = launcher::get()->online_ && (visible || !updater::pluto::failed());
+#else
 		const auto online = launcher::get()->online_;
+#endif
 		const auto started = overlay::run_task(
 			localization::c_str(visible ? localization::entry::dxvk_task_title : localization::entry::dxvk_task_updating),
-			[games, online](const overlay::progress& progress)
+			[games, online, visible](const overlay::progress& progress)
 		{
 			for (const auto& settings : games)
 			{
 				const auto warning = sync(settings, online, progress);
+#ifdef CPL_MANIFEST_TOOLS
+				if (!visible && !online) continue;
+#endif
 				if (!warning.empty() && (!progress(warning, -1.0f) || !progress.wait(5.0f)))
 				{
 					return;

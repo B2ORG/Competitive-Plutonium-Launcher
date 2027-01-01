@@ -4,6 +4,13 @@
 #include "text_fit.hpp"
 #include "title_bar.hpp"
 
+#ifdef CPL_MANIFEST_TOOLS
+#include "popup.hpp"
+#include <components/localization.hpp>
+#include <future>
+#include <optional>
+#endif
+
 #include <utils/imgui/draw.hpp>
 
 namespace overlay
@@ -23,6 +30,16 @@ namespace overlay
 		constexpr auto track_color = IM_COL32(255, 255, 255, 25);
 		constexpr auto status_color = IM_COL32(150, 150, 150, 255);
 
+#ifdef CPL_MANIFEST_TOOLS
+		struct confirmation
+		{
+			std::string target;
+			std::vector<tool_removal> removals;
+			std::packaged_task<bool(bool)> finish;
+			bool quarantine = false;
+		};
+#endif
+
 		struct shared_state
 		{
 			std::mutex mutex;
@@ -32,6 +49,9 @@ namespace overlay
 			std::atomic<bool> busy{ false };
 			std::atomic<bool> cancel{ false };
 			std::thread worker;
+#ifdef CPL_MANIFEST_TOOLS
+			std::unique_ptr<confirmation> review;
+#endif
 
 			std::string title;
 			ImU32 accent{};
@@ -45,6 +65,12 @@ namespace overlay
 		{
 			static auto* foreground = new shared_state;
 			static auto* background = new shared_state;
+#ifdef CPL_MANIFEST_TOOLS
+			static auto* patches = new shared_state;
+			static auto* launcher_check = new shared_state;
+			if (slot == task_slot::patches) return *patches;
+			if (slot == task_slot::launcher_check) return *launcher_check;
+#endif
 			return slot == task_slot::foreground ? *foreground : *background;
 		}
 
@@ -106,6 +132,95 @@ namespace overlay
 			draw_bar(s.accent, { pos.x, bar_y }, { pos.x + width, bar_y + bar_height }, fraction);
 		}
 
+#ifdef CPL_MANIFEST_TOOLS
+		std::optional<bool> draw_review(const confirmation& request)
+		{
+			if (!request.quarantine && request.removals.empty()) return true;
+			using localization::entry;
+			constexpr auto id = "##confirmation";
+			constexpr float line = 34.0f;
+			const auto warning = request.quarantine ? text_fit::measure_wrapped(fonts::font_type::regular, 17,
+				localization::get(entry::patches_quarantine_confirm), popup::content_width) : text_fit::wrapped_text{};
+			const auto list_height = request.quarantine ? warning.height : line * static_cast<float>(std::min<size_t>(5, request.removals.size()));
+			const auto height = popup::header_height + list_height + 96;
+			const auto screen = ImGui::GetIO().DisplaySize;
+			if (!ImGui::IsPopupOpen(id)) ImGui::OpenPopup(id);
+			ImGui::SetNextWindowSize({ popup::width, height });
+			ImGui::SetNextWindowPos({ screen.x / 2, screen.y / 2 }, ImGuiCond_Always, { 0.5f, 0.5f });
+			ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, popup::overlay_color);
+			const bool open = ImGui::BeginPopupModal(id, nullptr,
+				ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground);
+			ImGui::PopStyleColor();
+			if (!open) return {};
+
+			const auto origin = ImGui::GetWindowPos();
+			const auto left = origin.x + popup::padding;
+			const auto right = left + popup::content_width;
+			const auto top = origin.y + popup::header_height + 8;
+			popup::frame(origin, { origin.x + popup::width, origin.y + height });
+			const auto close = request.quarantine
+				? popup::header(origin, localization::get(entry::settings_quarantine_name), {}, popup::amber)
+				: popup::header(origin, localization::format(entry::patches_replace_install, request.target),
+					localization::get(entry::patches_replace_title), popup::amber);
+
+			if (request.quarantine)
+			{
+				text_fit::draw_wrapped(fonts::font_type::regular, warning, { left, top }, IM_COL32_WHITE);
+			}
+			else
+			{
+				ImGui::SetCursorScreenPos({ left, top });
+				popup::push_scrollbar_style();
+				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 0, 0 });
+				if (ImGui::BeginChild("##removals", { popup::content_width, list_height }))
+				{
+					const auto games = launcher::get()->get_supported_games();
+					for (const auto& item : request.removals)
+					{
+						const auto game = std::ranges::find(games, item.game, &launcher::game::id);
+						const auto y = ImGui::GetCursorScreenPos().y + line / 2;
+						const auto name = text_fit::draw_line_centered_y(fonts::font_type::bold, 16, left, y,
+							popup::content_width - 152, IM_COL32_WHITE, item.name);
+						text_fit::tooltip_if_truncated(name.truncated, { left, y - 14 }, { right - 152, y + 14 }, item.name);
+						popup::message(right - 138, y, 120, popup::grey, game == games.end() ? item.game : (*game)->name);
+						ImGui::Dummy({ 0, line });
+					}
+				}
+				ImGui::EndChild();
+				ImGui::PopStyleVar();
+				popup::pop_scrollbar_style();
+			}
+
+			const auto y = top + list_height + 24;
+			draw::line({ left, y - 16 }, { right, y - 16 }, popup::separator_color);
+			const auto cancel = popup::button("##cancel", { right - 316, y }, 148, localization::get(entry::profiles_ui_cancel));
+			const auto proceed = popup::button("##continue", { right - 160, y }, 160,
+				localization::get(request.quarantine ? entry::patches_confirm_play : entry::patches_replace_continue), popup::danger);
+			const bool dismiss = close || cancel || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+			if (dismiss || proceed) ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
+			if (dismiss) return false;
+			if (proceed) return true;
+			return {};
+		}
+
+		bool review_pending(shared_state& s)
+		{
+			std::unique_ptr<confirmation> request;
+			std::optional<bool> answer;
+			{
+				std::lock_guard lock(s.mutex);
+				if (!s.review) return false;
+				answer = draw_review(*s.review);
+				if (!answer) return true;
+				request = std::move(s.review);
+			}
+			// A profile save may touch disk. Don't hold the progress mutex while it runs.
+			request->finish(*answer);
+			return request->quarantine || !request->removals.empty();
+		}
+#endif
+
 		void draw_popup(shared_state& s)
 		{
 			const auto min = ImGui::GetWindowPos();
@@ -141,6 +256,10 @@ namespace overlay
 		s.status = status;
 		s.fraction = fraction;
 
+#ifdef CPL_MANIFEST_TOOLS
+		// Headless console output belongs to the foreground startup sequence.
+		if (slot_ != task_slot::foreground) return !s.cancel;
+#endif
 		if (listener)
 		{
 			listener(status, fraction);
@@ -148,6 +267,37 @@ namespace overlay
 
 		return !s.cancel;
 	}
+
+#ifdef CPL_MANIFEST_TOOLS
+	static bool ask(task_slot slot, std::string target, std::vector<tool_removal> removals,
+		std::function<void()> save, bool quarantine)
+	{
+		if (slot != task_slot::foreground) return false;
+		auto& s = state(slot);
+		std::packaged_task<bool(bool)> finish([save = std::move(save)](bool approved)
+		{
+			if (approved && save) save();
+			return approved;
+		});
+		auto result = finish.get_future();
+		{
+			std::lock_guard lock(s.mutex);
+			if (s.cancel) return false;
+			s.review = std::make_unique<confirmation>(std::move(target), std::move(removals), std::move(finish), quarantine);
+		}
+		return result.get();
+	}
+
+	bool progress::review_install(std::string target, std::vector<tool_removal> removals, std::function<void()> save) const
+	{
+		return ask(slot_, std::move(target), std::move(removals), std::move(save), false);
+	}
+
+	bool progress::confirm_quarantine() const
+	{
+		return ask(slot_, {}, {}, {}, true);
+	}
+#endif
 
 	void set_listener(std::function<void(const std::string&, float)> callback)
 	{
@@ -233,6 +383,21 @@ namespace overlay
 		return state(slot).busy;
 	}
 
+#ifdef CPL_MANIFEST_TOOLS
+	void cancel(task_slot slot)
+	{
+		auto& s = state(slot);
+		s.cancel = true;
+		if (slot != task_slot::foreground) return;
+		std::lock_guard lock(s.mutex);
+		if (s.review)
+		{
+			s.review->finish(false);
+			s.review.reset();
+		}
+	}
+#endif
+
 	void draw_background(const ImVec2 position, const float width)
 	{
 		auto& s = state(task_slot::background);
@@ -272,7 +437,12 @@ namespace overlay
 
 		if (ImGui::Begin("##overlay", nullptr, flags))
 		{
-			draw_popup(s);
+#ifdef CPL_MANIFEST_TOOLS
+			if (!review_pending(s))
+#endif
+			{
+				draw_popup(s);
+			}
 		}
 
 		ImGui::End();
@@ -281,12 +451,20 @@ namespace overlay
 
 	void shutdown()
 	{
-		auto& foreground = state(task_slot::foreground);
-		auto& background = state(task_slot::background);
-		foreground.cancel = true;
-		background.cancel = true;
-
-		for (auto* task : { &foreground, &background })
+#ifdef CPL_MANIFEST_TOOLS
+		// Release a worker awaiting a decision before joining it.
+		cancel(task_slot::foreground);
+#endif
+		const auto tasks = { &state(task_slot::foreground), &state(task_slot::background),
+#ifdef CPL_MANIFEST_TOOLS
+			&state(task_slot::patches), &state(task_slot::launcher_check),
+#endif
+		};
+		for (auto* task : tasks)
+		{
+			task->cancel = true;
+		}
+		for (auto* task : tasks)
 		{
 			if (task->worker.joinable())
 			{

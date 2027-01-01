@@ -20,6 +20,3 @@ On Linux, run the launcher under Proton. If closing Steam also closes the launch
 When someone helping you asks for logs, open the launcher settings and press **Create** next to **Problem Report**. The report covers the Plutonium folder your active profile uses. Pick the crash, or the game if it wasn't a crash, choose where to save the zip, then send it to them. Make the report soon after the problem, because Plutonium overwrites old logs.
 
 This is the [B2 Plutonium Reporter](https://github.com/B2ORG/B2-PLUTONIUM-REPORTER) built into the launcher, and the zip has the same layout. It contains Plutonium's logs, configs and crash dumps, checksums of its files, Windows crash events, power settings and information about your PC. Nothing is uploaded.
-
-## Planned Features
-- Automatically quarantine any files that should not be in the `raw` folders to prevent accidental invalidations.

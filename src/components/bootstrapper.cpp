@@ -83,10 +83,19 @@ namespace bootstrapper
 		HANDLE launch(const std::string& vanilla_binary_name, const bool compatibility_mode, const std::wstring& args)
 		{
 			utils::plutonium::require_install_path();
-			restore_name();
-			if (compatibility_mode)
+#ifdef CPL_MANIFEST_TOOLS
+			const auto launch_lock = utils::plutonium::lock_game_files();
+			const auto base = utils::plutonium::get_install_path();
+			if (utils::plutonium::recovery_pending(base))
+				throw std::runtime_error(localization::c_str(localization::entry::patches_recovery));
+			if (!utils::plutonium::game_running(base))
+#endif
 			{
-				rename_bin(vanilla_binary_name);
+				restore_name();
+				if (compatibility_mode)
+				{
+					rename_bin(vanilla_binary_name);
+				}
 			}
 
 			const auto working_dir = utils::plutonium::get_install_path();
@@ -142,6 +151,11 @@ namespace bootstrapper
 		}
 	}
 
+	bool has_game(const std::filesystem::path& install_path, const launcher::game& game)
+	{
+		return has_content(install_path / "games" / (game.binary_name + ".exe"));
+	}
+
 	bool can_launch(const launcher::game& game)
 	{
 		if (updater::pluto::updating() || updater::pluto::needs_recovery()
@@ -155,12 +169,7 @@ namespace bootstrapper
 		}
 
 		const auto base = utils::plutonium::get_install_path();
-		if (!has_content(base / "games" / (game.binary_name + ".exe")))
-		{
-			return false;
-		}
-
-		return has_client(base);
+		return has_game(base, game) && has_client(base);
 	}
 
 	bool has_client(const std::filesystem::path& install_path)
@@ -238,8 +247,11 @@ namespace bootstrapper
 		const auto vanilla_binary_name = game->vanilla_binary_name;
 		const auto close_on_launch = config::info.close_on_launch;
 		const auto game_id = game->id;
+#ifdef CPL_MANIFEST_TOOLS
+		const auto online = launcher::get()->online_ && !updater::pluto::failed();
+#else
 		const auto online = launcher::get()->online_;
-		const auto auto_patch_updates = config::info.auto_patch_updates;
+#endif
 		const auto settings = config::get_game_settings(game->id);
 		const auto profile_settings = config::info;
 
@@ -253,12 +265,24 @@ namespace bootstrapper
 				// started another profile), so put this profile's choice in place. Updates are checked
 				// on launcher start and when settings change.
 				const auto dxvk_warning = dxvk::sync(settings, online, progress, false);
-				if (!dxvk_warning.empty() && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
+#ifdef CPL_MANIFEST_TOOLS
+				const bool show_warning = online && !dxvk_warning.empty();
+#else
+				const bool show_warning = !dxvk_warning.empty();
+#endif
+				if (show_warning && (!progress(dxvk_warning, -1.0f) || !progress.wait(5.0f)))
 				{
 					return;
 				}
 
-				tools::reconcile(profile_settings, online, progress, auto_patch_updates ? game_id : std::string{});
+#ifdef CPL_MANIFEST_TOOLS
+				if (!tools::prepare_launch(profile_settings, progress, game_id) && !progress.cancelled())
+				{
+					if (!progress.confirm_quarantine()) return;
+				}
+#else
+				tools::reconcile(profile_settings, online, progress, profile_settings.auto_patch_updates ? game_id : std::string{});
+#endif
 				if (progress.cancelled())
 				{
 					return;

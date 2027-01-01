@@ -35,7 +35,20 @@ namespace launcher
 		bool headless_ = false;
 
 		launch_state state_ = launch_state::idle;
-		game* current_game_;
+		game* current_game_ = nullptr;
+#ifdef CPL_MANIFEST_TOOLS
+		std::chrono::steady_clock::time_point play_after_{};
+
+		void begin_startup_checks()
+		{
+			play_after_ = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+		}
+
+		bool checking_updates() const
+		{
+			return std::chrono::steady_clock::now() < play_after_;
+		}
+#endif
 	};
 
 	launcher* get();

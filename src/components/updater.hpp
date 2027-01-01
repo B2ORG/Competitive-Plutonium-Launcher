@@ -29,6 +29,16 @@ namespace updater
 
 	namespace pluto
 	{
+#ifdef CPL_MANIFEST_TOOLS
+		struct verified_install
+		{
+			std::filesystem::path root;
+			pluto_cdn_info manifest;
+		};
+
+		std::shared_ptr<const verified_install> verified_client();
+		bool deferred();
+#endif
 		bool should_ignore(const std::string& name);
 		pluto_cdn_info parse_cdn_info(const std::string& data);
 		void start(bool blocking = false);
@@ -42,6 +52,10 @@ namespace updater
 
 	namespace self
 	{
+#ifdef CPL_MANIFEST_TOOLS
+		void start_check();
+		void finish_check();
+#endif
 		void update_self(const self_cdn_info* info, utils::nt::library& self, const progress_callback& progress = {});
 		self_cdn_info* parse_cdn_info(const std::string& data);
 		void run(const progress_callback& progress = {});

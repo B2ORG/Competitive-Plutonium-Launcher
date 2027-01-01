@@ -364,6 +364,11 @@ newaction {
     end
 }
 
+newoption {
+    trigger = "manifest-tools",
+    description = "Use the experimental B2 v2 per-game tool catalog"
+}
+
 dependencies.load()
 
 workspace "competitive-pluto-launcher"
@@ -397,6 +402,27 @@ workspace "competitive-pluto-launcher"
 project "competitive-pluto-launcher"
     kind "WindowedApp"
     language "C++"
+
+    if _OPTIONS["manifest-tools"] then
+        targetname "competitive-pluto-launcher-v2"
+        objdir "%{wks.location}/obj/manifest-v2"
+        if _ACTION == "vs2022" then
+            local ok = os.execute("powershell.exe -NoProfile -ExecutionPolicy Bypass -File deps/archive/install.ps1")
+            assert(ok == true or ok == 0,
+                "Failed to install manifest archive dependencies")
+        end
+        defines { "CPL_MANIFEST_TOOLS", "LIBARCHIVE_STATIC" }
+        local archive = "./build/archive/x86-windows-static/"
+        includedirs { archive .. "include" }
+        links { "archive", "lzma" }
+        filter "configurations:Release"
+            libdirs { archive .. "lib" }
+            links { "bz2" }
+        filter "configurations:Debug"
+            libdirs { archive .. "debug/lib" }
+            links { "bz2d" }
+        filter {}
+    end
 
     pchheader "std_include.hpp"
     pchsource "src/std_include.cpp"

@@ -25,6 +25,14 @@ namespace utils::io
 
 	bool write_file_atomically(const std::filesystem::path& path, const std::string& data)
 	{
+		return write_stream_atomically(path, [&](std::ostream& out)
+		{
+			out.write(data.data(), static_cast<std::streamsize>(data.size()));
+		});
+	}
+
+	bool write_stream_atomically(const std::filesystem::path& path, const std::function<void(std::ostream&)>& write)
+	{
 		std::error_code error;
 		std::filesystem::create_directories(path.parent_path(), error);
 		if (error)
@@ -44,7 +52,8 @@ namespace utils::io
 		temp += L".tmp";
 		const auto cleanup = finally([&] { DeleteFileW(temp.c_str()); });
 		std::ofstream file(temp, std::ios::binary);
-		file.write(data.data(), static_cast<std::streamsize>(data.size()));
+		if (!file) return false;
+		write(file);
 		file.close();
 
 		return file.good() && MoveFileExW(temp.c_str(), path.c_str(),
@@ -225,7 +234,7 @@ namespace utils::io
 	}
 
 	file_lock::file_lock(const std::filesystem::path& path, const std::string_view what,
-		const std::function<bool()>& waiting)
+		const std::function<bool()>& waiting, const unsigned poll_ms)
 	{
 		std::filesystem::create_directories(path.parent_path());
 		handle_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
@@ -250,7 +259,7 @@ namespace utils::io
 				}
 				throw std::runtime_error(localization::format(localization::entry::io_err_lock, what));
 			}
-			Sleep(250);
+			Sleep(poll_ms);
 		}
 	}
 

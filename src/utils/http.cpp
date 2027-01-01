@@ -1,6 +1,7 @@
 #include <std_include.hpp>
 
 #include "http.hpp"
+#include "finally.hpp"
 #include "version.hpp"
 #include "sha1.hpp"
 
@@ -20,18 +21,36 @@ namespace utils::http
 			return size * nmemb;
 		}
 
+		static size_t write_download(char* contents, size_t size, size_t count, void* dest)
+		{
+			const auto bytes = size * count;
+			auto& stream = *static_cast<std::ostream*>(dest);
+			return stream.write(contents, static_cast<std::streamsize>(bytes)) ? bytes : 0;
+		}
+
 		static int transfer_info_callback(void* userp, curl_off_t total, curl_off_t now, curl_off_t, curl_off_t)
 		{
 			const auto& progress = *static_cast<const progress_callback*>(userp);
-			return progress(static_cast<size_t>(now), static_cast<size_t>(total)) ? 0 : 1;
+			return progress(now > 0 ? now : 0, total > 0 ? total : 0) ? 0 : 1;
 		}
 
-		std::string perform(CURL* curl, const progress_callback& progress, long* status_code = nullptr)
+		std::string perform(CURL* curl, const std::string& url, const progress_callback& progress,
+			long* status_code = nullptr, std::ostream* download = nullptr)
 		{
+			curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
 			std::vector<char> buffer;
-			curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
-			curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
+			if (download)
+			{
+				curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_download);
+				curl_easy_setopt(curl, CURLOPT_WRITEDATA, download);
+			}
+			else
+			{
+				curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_callback);
+				curl_easy_setopt(curl, CURLOPT_WRITEDATA, &buffer);
+			}
 
+			curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 			curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 10L);
 			curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 			curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 10L);
@@ -56,8 +75,6 @@ namespace utils::http
 			{
 				*status_code = code;
 			}
-
-			curl_easy_cleanup(curl);
 
 			if (res == CURLE_HTTP_RETURNED_ERROR)
 			{
@@ -150,7 +167,9 @@ namespace utils::http
 	{
 		const std::vector<const char*> urls{
 			"https://cdn.plutoniummod.com/updater/oldstable/info.json",
+#ifndef CPL_MANIFEST_TOOLS
 			"https://b2.wtf/",
+#endif
 			"https://cp.cloudflare.com/generate_204",
 			"https://connectivitycheck.gstatic.com/generate_204",
 		};
@@ -176,7 +195,7 @@ namespace utils::http
 	}
 
 
-	std::string http_get(const std::string& url, const progress_callback& progress)
+	std::string http_get(const std::string& url, const progress_callback& progress, const std::chrono::milliseconds timeout)
 	{
 		CURL* curl = curl_easy_init();
 		if (!curl)
@@ -184,19 +203,22 @@ namespace utils::http
 			throw std::runtime_error("Failed to init curl");
 		}
 
-		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
-
-		return perform(curl, progress);
+		if (timeout.count() > 0)
+		{
+			curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, static_cast<long>(timeout.count()));
+		}
+		const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> session(curl, curl_easy_cleanup);
+		return perform(curl, url, progress);
 	}
 
 	std::string http_post(const std::string& url, const std::string& body,
 		const std::vector<std::string>& headers, const progress_callback& progress)
 	{
-		CURL* curl = curl_easy_init();
-		if (!curl)
-		{
-			throw std::runtime_error("Failed to init curl");
-		}
+		// One worker checks multiple packages for a game. Reset request options
+		// between POSTs while retaining that worker's connection pool.
+		thread_local std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> session(curl_easy_init(), curl_easy_cleanup);
+		auto* curl = session.get();
+		if (!curl) throw std::runtime_error("Failed to init curl");
 
 		curl_slist* header_list = nullptr;
 		for (const auto& header : headers)
@@ -206,7 +228,7 @@ namespace utils::http
 
 		const std::unique_ptr<curl_slist, void(*)(curl_slist*)> header_guard(header_list, curl_slist_free_all);
 
-		curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+		const auto reset = utils::finally([&] { curl_easy_reset(curl); });
 		curl_easy_setopt(curl, CURLOPT_POST, 1L);
 		curl_easy_setopt(curl, CURLOPT_POSTFIELDS, body.c_str());
 		curl_easy_setopt(curl, CURLOPT_POSTFIELDSIZE, static_cast<long>(body.size()));
@@ -214,7 +236,7 @@ namespace utils::http
 		curl_easy_setopt(curl, CURLOPT_TIMEOUT, 10L);
 
 		long status_code = 0;
-		auto response = perform(curl, progress, &status_code);
+		auto response = perform(curl, url, progress, &status_code);
 
 		if (status_code != 200)
 		{
@@ -226,10 +248,16 @@ namespace utils::http
 
 	void download_file(const std::string& url, const std::filesystem::path& dest, const progress_callback& progress)
 	{
-		std::string body = http_get(url, progress);
-		std::filesystem::create_directories(dest.parent_path());
-
-		std::ofstream out(dest, std::ios::binary);
-		out.write(body.data(), body.size());
+		// Avoid keeping entire archives (and a second copy) in Win32 address space.
+		if (!io::write_stream_atomically(dest, [&](std::ostream& out)
+		{
+			auto* curl = curl_easy_init();
+			if (!curl) throw std::runtime_error("Failed to init curl");
+			const std::unique_ptr<CURL, decltype(&curl_easy_cleanup)> session(curl, curl_easy_cleanup);
+			perform(curl, url, progress, nullptr, &out);
+		}))
+		{
+			throw std::runtime_error("Failed to save download");
+		}
 	}
 }
